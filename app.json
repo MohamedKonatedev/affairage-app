@@ -1,15 +1,20 @@
 {
   "expo": {
-    "name": "affairage-app",
+    "name": "Affairage.ci",
     "slug": "affairage-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/logo-affairage2.png",
     "scheme": "affairageapp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "appleTeamId": "3WND6AAV54",
+      "bundleIdentifier": "com.mohamedkonate1.affairageapp",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -26,23 +31,42 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
+      "@bacons/apple-targets",
       "expo-router",
+      "expo-av",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "image": "./assets/images/splash-affairage.png",
+          "imageWidth": 220,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#ff6907",
           "dark": {
-            "backgroundColor": "#000000"
+            "backgroundColor": "#ff6907"
           }
         }
-      ]
+      ],
+      "expo-font",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/logo-affairage2.png",
+          "color": "#ff6907",
+          "sounds": [],
+          "mode": "production"
+        }
+      ],
+      "./plugins/with-xcode-object-version-for-cocoapods"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "b4769179-7586-4ee1-b4d4-216ae08417ee"
+      }
     }
   }
 }
