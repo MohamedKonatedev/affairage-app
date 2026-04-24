@@ -42,6 +42,37 @@ To learn more about developing your project with Expo, look at the following res
 - [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
 - [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
 
+## Deploy WordPress plugin (pro method)
+
+Use rsync to deploy the custom plugin without re-zipping each time.
+
+1. Copy env template:
+
+   ```bash
+   cp scripts/deploy-affairage-plugin.example.env scripts/deploy-affairage-plugin.env
+   ```
+
+2. Edit `scripts/deploy-affairage-plugin.env` with your SSH user/host/path.
+
+3. Load env and run dry-run:
+
+   ```bash
+   source scripts/deploy-affairage-plugin.env
+   npm run deploy:plugin:dry
+   ```
+
+4. Deploy for real:
+
+   ```bash
+   source scripts/deploy-affairage-plugin.env
+   npm run deploy:plugin
+   ```
+
+Notes:
+- This syncs `backend/wordpress/plugins/affairage-api/` to the server target.
+- `--delete` is enabled so removed local files are removed remotely too.
+- Keep `scripts/deploy-affairage-plugin.env` private (do not commit server credentials).
+
 ## Join the community
 
 Join our community of developers creating universal apps.

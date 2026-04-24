@@ -37,8 +37,8 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/splash-affairage.png",
-          "imageWidth": 220,
+          "image": "./assets/splash-affairage.png",
+          "imageWidth": 160,
           "resizeMode": "contain",
           "backgroundColor": "#ff6907",
           "dark": {
@@ -64,6 +64,7 @@
     },
     "extra": {
       "router": {},
+      "appStoreId": "",
       "eas": {
         "projectId": "b4769179-7586-4ee1-b4d4-216ae08417ee"
       }
