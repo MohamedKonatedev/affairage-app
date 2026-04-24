@@ -64,6 +64,7 @@
         }
       ],
       "./plugins/with-xcode-object-version-for-cocoapods",
+      "./plugins/with-embed-notification-service-extension",
       "expo-secure-store",
       "expo-web-browser"
     ],
