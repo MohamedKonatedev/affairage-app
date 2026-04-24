@@ -1274,7 +1274,7 @@ function createHomeStyles(colors) {
     flexWrap: "wrap",
     justifyContent: "space-between",
     rowGap: 22,
-    marginTop: 12,
+    marginTop: 24,
     marginBottom: 8,
   },
   categoryGrid2Cell: {

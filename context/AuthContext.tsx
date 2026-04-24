@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { clearAccountProfileStorage } from "@/lib/account-profile-cache";
 import { authService } from "@/services/auth/auth-service";
 import type { AuthSession } from "@/services/auth/contracts";
 import {
@@ -145,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = session?.accessToken;
     setUser(null);
     setSession(null);
+    await clearAccountProfileStorage();
     if (token) {
       void unregisterPushDevice(token);
     }
@@ -155,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const token = session?.accessToken;
     setUser(null);
     setSession(null);
+    await clearAccountProfileStorage();
     if (token) {
       void unregisterPushDevice(token);
     }

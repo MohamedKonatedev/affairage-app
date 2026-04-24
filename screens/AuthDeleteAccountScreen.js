@@ -23,9 +23,13 @@ export default function AuthDeleteAccountScreen() {
     setBusy(true);
     setMessage("");
     try {
-      await deleteServerAccount(accessToken, password);
-      await logout();
-      router.replace("/(tabs)");
+      const ok = await deleteServerAccount(accessToken, password);
+      if (ok) {
+        await logout();
+        router.replace("/(tabs)");
+      } else {
+        setMessage("");
+      }
     } catch {
       setMessage("Suppression impossible. Vérifiez votre mot de passe.");
     } finally {

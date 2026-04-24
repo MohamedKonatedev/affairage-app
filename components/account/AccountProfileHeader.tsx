@@ -1,9 +1,9 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import React, { useState } from "react";
 import {
   Dimensions,
-  Image,
   Modal,
   Platform,
   Pressable,
@@ -70,11 +70,23 @@ function AvatarZoomBody({
           showsHorizontalScrollIndicator={false}
           showsVerticalScrollIndicator={false}
         >
-          <Image source={{ uri }} style={{ width: imgW, height: imgH }} resizeMode="contain" />
+          <Image
+            source={{ uri }}
+            style={{ width: imgW, height: imgH }}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
         </ScrollView>
       ) : (
         <View style={styles.zoomAndroidInner}>
-          <Image source={{ uri }} style={{ width: imgW, height: imgH }} resizeMode="contain" />
+          <Image
+            source={{ uri }}
+            style={{ width: imgW, height: imgH }}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
           <Text style={styles.zoomAndroidHint}>Fermez avec la croix en haut à droite.</Text>
         </View>
       )}
@@ -124,7 +136,13 @@ export default function AccountProfileHeader({
         disabled={!avatarUrl}
       >
         {avatarUrl ? (
-          <Image source={{ uri: avatarUrl }} style={styles.avatar} />
+          <Image
+            source={{ uri: avatarUrl }}
+            style={styles.avatar}
+            contentFit="cover"
+            cachePolicy="memory-disk"
+            transition={0}
+          />
         ) : (
           <View style={styles.avatar}>
             <Ionicons name="person" size={24} color={colors.secondary} />

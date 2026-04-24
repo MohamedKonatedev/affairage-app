@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   DeviceEventEmitter,
@@ -24,7 +24,7 @@ import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache"
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import { pushArticleFromPost } from "../lib/open-article-from-post";
 import { AFFAIRAGE_CONTENT_CACHE_CLEARED } from "../lib/cache-manager";
-import { readEnContinuCache, writeEnContinuCache } from "../lib/encontinu-cache";
+import { peekEnContinuCache, readEnContinuCache, writeEnContinuCache } from "../lib/encontinu-cache";
 import {
   formatDateTime,
   getImage,
@@ -67,12 +67,18 @@ export default function EnContinuScreen() {
   const fmtDate = (d) => formatDateTime(d, dateLocale);
   const styles = useMemo(() => createEnContinuStyles(colors), [colors]);
   const { isFavorite, toggleFavorite } = useFavorites();
-  const [posts, setPosts] = useState([]);
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [posts, setPosts] = useState(() => peekEnContinuCache(locale)?.posts ?? []);
+  const [page, setPage] = useState(() => {
+    const p = peekEnContinuCache(locale);
+    return p && Number(p.page) > 0 ? Number(p.page) : 1;
+  });
+  const [loading, setLoading] = useState(() => !peekEnContinuCache(locale)?.posts?.length);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [hasMore, setHasMore] = useState(true);
+  const [hasMore, setHasMore] = useState(() => {
+    const p = peekEnContinuCache(locale);
+    return typeof p?.hasMore === "boolean" ? p.hasMore : true;
+  });
 
   const load = useCallback(async (pageNum, { append, keepRefreshing = false } = { append: false }) => {
     try {
@@ -101,12 +107,28 @@ export default function EnContinuScreen() {
         void writeEnContinuCache(locale, 1, nextHasMore, data);
       }
     } catch {
-      if (!append) setPosts([]);
-      setHasMore(false);
+      if (!append) {
+        setHasMore(false);
+      }
     } finally {
       setLoading(false);
       setLoadingMore(false);
       if (!keepRefreshing) setRefreshing(false);
+    }
+  }, [locale]);
+
+  useLayoutEffect(() => {
+    const p = peekEnContinuCache(locale);
+    if (p?.posts?.length) {
+      setPosts(p.posts);
+      setPage(Number(p.page) > 0 ? Number(p.page) : 1);
+      setHasMore(Boolean(p.hasMore));
+      setLoading(false);
+    } else {
+      setPosts([]);
+      setPage(1);
+      setHasMore(true);
+      setLoading(true);
     }
   }, [locale]);
 
@@ -160,7 +182,7 @@ export default function EnContinuScreen() {
     pushArticleFromPost(router, locale, post);
   };
 
-  if (loading) {
+  if (loading && !posts.length) {
     return (
       <ScreenShell>
         <View style={styles.center}>
@@ -219,7 +241,8 @@ export default function EnContinuScreen() {
                   source={{ uri: img }}
                   style={styles.thumb}
                   contentFit="cover"
-                  transition={180}
+                  cachePolicy="memory-disk"
+                  transition={0}
                   recyclingKey={`${item._sourceId}-${item.id}`}
                 />
               ) : (

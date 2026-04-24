@@ -242,32 +242,33 @@ export default function ArticleScreen() {
     if (!post?.id) return;
     let cancelled = false;
     const trackKey = `${site.id}:${String(post.id)}`;
+    const id = setTimeout(() => {
+      void (async () => {
+        const prefs = await loadCookiePrefs();
+        if (cancelled) return;
 
-    (async () => {
-      const prefs = await loadCookiePrefs();
-      if (cancelled) return;
+        if (allowTrackArticleViews(prefs) && trackedViewKeyRef.current !== trackKey) {
+          trackedViewKeyRef.current = trackKey;
+          void trackArticleView(String(post.id), String(site.id));
+        }
 
-      if (allowTrackArticleViews(prefs) && trackedViewKeyRef.current !== trackKey) {
-        trackedViewKeyRef.current = trackKey;
-        void trackArticleView(String(post.id), String(site.id));
-      }
+        void pushLocalHistoryEntry({
+          articleId: String(post.id),
+          sourceId: String(site.id),
+          viewedAt: new Date().toISOString(),
+          title: getPlainTitle(post),
+          sourceName: site.brandName,
+          imageUrl: getImage(post) || "",
+        });
 
-      void pushLocalHistoryEntry({
-        articleId: String(post.id),
-        sourceId: String(site.id),
-        viewedAt: new Date().toISOString(),
-        title: getPlainTitle(post),
-        sourceName: site.brandName,
-        imageUrl: getImage(post) || "",
-      });
-
-      if (!user || !accessToken) return;
-      if (!allowServerReadingHistory(prefs)) return;
-      void addServerHistory(accessToken, String(post.id), String(site.id)).catch(() => undefined);
-    })();
-
+        if (!user || !accessToken) return;
+        if (!allowServerReadingHistory(prefs)) return;
+        void addServerHistory(accessToken, String(post.id), String(site.id)).catch(() => undefined);
+      })();
+    }, 0);
     return () => {
       cancelled = true;
+      clearTimeout(id);
     };
   }, [post?.id, post?.title?.rendered, user?.id, accessToken, site.id]);
 
@@ -354,7 +355,8 @@ export default function ArticleScreen() {
                 backgroundColor: colors.border,
               }}
               contentFit="cover"
-              transition={200}
+              cachePolicy="memory-disk"
+              transition={0}
             />
           </TouchableOpacity>
         );
@@ -363,7 +365,7 @@ export default function ArticleScreen() {
     [apiBase, colors.border, openImageViewer, width]
   );
 
-  if (loading) {
+  if (loading && !post) {
     const heroH = (width * 2) / 3;
     return (
       <View style={[styles.fullRoot, { backgroundColor: colors.card }]}>
@@ -641,7 +643,8 @@ export default function ArticleScreen() {
                   source={{ uri: imageUrl }}
                   style={[styles.image, { height: mainImageHeight }]}
                   contentFit="cover"
-                  transition={240}
+                  cachePolicy="memory-disk"
+                  transition={0}
                 />
               </TouchableOpacity>
               {imageCaption ? (
@@ -851,7 +854,8 @@ export default function ArticleScreen() {
                         source={{ uri: relImage }}
                         style={styles.relatedImage}
                         contentFit="cover"
-                        transition={200}
+                        cachePolicy="memory-disk"
+                        transition={0}
                         recyclingKey={`related-${item.id}`}
                       />
                     )}
@@ -1055,7 +1059,8 @@ export default function ArticleScreen() {
       source={{ uri: imageViewerUri }}
       style={styles.imageModalImage}
       contentFit="contain"
-      transition={150}
+      cachePolicy="memory-disk"
+      transition={0}
     />
   </ScrollView>
 )}

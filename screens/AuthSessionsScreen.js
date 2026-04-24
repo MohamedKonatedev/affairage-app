@@ -11,17 +11,25 @@ import { getServerSessions, revokeServerSession } from "../services/domain/user-
 
 export default function AuthSessionsScreen() {
   const router = useRouter();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const { colors, isDark } = useThemeMode();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [loading, setLoading] = useState(true);
   const [sessions, setSessions] = useState([]);
 
   const load = async () => {
-    if (!accessToken) return;
+    if (!user || !accessToken) {
+      setSessions([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const rows = await getServerSessions(accessToken);
+      if (rows == null) {
+        setSessions([]);
+        return;
+      }
       setSessions(Array.isArray(rows) ? rows : []);
     } catch {
       setSessions([]);
@@ -32,10 +40,10 @@ export default function AuthSessionsScreen() {
 
   useEffect(() => {
     void load();
-  }, [accessToken]);
+  }, [accessToken, user?.id]);
 
   const onRevoke = async (id) => {
-    if (!accessToken) return;
+    if (!user || !accessToken) return;
     await revokeServerSession(accessToken, id).catch(() => undefined);
     await load();
   };

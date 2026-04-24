@@ -1,5 +1,9 @@
 import * as Notifications from "expo-notifications";
+import type { Router } from "expo-router";
 import { Linking } from "react-native";
+
+import { pushArticleById } from "../../lib/open-article-from-post";
+import { readStoredAppLocale } from "../../lib/read-stored-app-locale";
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -71,12 +75,10 @@ function shouldSkipAsDuplicate(key: string): boolean {
 async function routeFromPayload(router: RouterLike, payload: NotificationPayload): Promise<void> {
   const postId = payload.postId != null ? String(payload.postId) : "";
   if (postId) {
-    router.push({
-      pathname: "/article/[postId]",
-      params: {
-        postId,
-        sourceId: payload.sourceId ? String(payload.sourceId) : "affairage",
-      },
+    const locale = await readStoredAppLocale();
+    const sourceId = payload.sourceId ? String(payload.sourceId) : "affairage";
+    pushArticleById(router as Router, locale, postId, sourceId, {
+      title: payload.title,
     });
     return;
   }

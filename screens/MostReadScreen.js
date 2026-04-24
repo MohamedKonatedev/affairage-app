@@ -32,6 +32,7 @@ import {
   getImage,
   getPlainTitle,
 } from "../lib/wp-format";
+import { fetchMostReadBackend } from "../services/api/content-blocks";
 import { fetchMostReadPosts } from "../services/api/posts";
 
 export default function MostReadScreen() {
@@ -64,7 +65,7 @@ export default function MostReadScreen() {
       showedFromCache = true;
     }
     try {
-      const fresh = await fetchMostReadPosts(10);
+      const fresh = await fetchMostReadBackend("24h", 10, locale);
       if (Array.isArray(fresh) && fresh.length) {
         const fr = fresh.slice(0, 10);
         await ensureCategoryLabelCacheForPosts(fr, locale);
@@ -72,7 +73,17 @@ export default function MostReadScreen() {
         void writeMostReadListCache(locale, fresh);
       }
     } catch {
-      /* ignore */
+      try {
+        const fresh = await fetchMostReadPosts(10);
+        if (Array.isArray(fresh) && fresh.length) {
+          const fr = fresh.slice(0, 10);
+          await ensureCategoryLabelCacheForPosts(fr, locale);
+          setPosts(fr);
+          void writeMostReadListCache(locale, fresh);
+        }
+      } catch {
+        /* ignore */
+      }
     } finally {
       if (!showedFromCache) setLoading(false);
     }

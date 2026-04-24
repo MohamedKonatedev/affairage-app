@@ -26,7 +26,8 @@ export type PushRegistrationResult =
         | "permission_denied"
         | "not_device"
         | "token_unavailable"
-        | "disabled_by_preferences";
+        | "disabled_by_preferences"
+        | "unauthorized";
     };
 
 function getProjectId(): string | undefined {
@@ -85,7 +86,7 @@ export async function registerPushDevice(
     if (status !== "granted") return { ok: false, reason: "permission_denied" };
     return { ok: false, reason: "token_unavailable" };
   }
-  await registerServerDevice(accessToken, {
+  const registered = await registerServerDevice(accessToken, {
     push_token: token,
     device_type: Device.osName?.toLowerCase().includes("ios")
       ? "ios"
@@ -94,6 +95,9 @@ export async function registerPushDevice(
         : "unknown",
     device_name: Device.deviceName ?? undefined,
   });
+  if (!registered) {
+    return { ok: false, reason: "unauthorized" };
+  }
   await safeSetItem(GUEST_PUSH_PREF_KEY, "0");
   return { ok: true, token };
 }
@@ -145,6 +149,9 @@ export async function syncPushDeviceWithPreferences(
   options?: { requestPermission?: boolean }
 ): Promise<PushRegistrationResult> {
   const prefs = await getServerPreferences(accessToken).catch(() => null);
+  if (prefs == null) {
+    return { ok: false, reason: "unauthorized" };
+  }
   if (prefs && !prefs.push_enabled) {
     const token = lastToken ?? (await safeGetItem(PUSH_TOKEN_CACHE_KEY));
     await unregisterPushDevice(accessToken).catch(() => undefined);

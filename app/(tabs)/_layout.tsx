@@ -44,7 +44,7 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             const { options } = descriptors[route.key];
             const focused = state.index === index;
             const label = (options.tabBarLabel ?? options.title ?? route.name) as string;
-            const iconColor = focused ? colors.brandOrange : colors.tabIconDefault;
+            const iconColor = focused ? colors.tabIconSelected : colors.tabIconDefault;
             const onPress = () => {
               const event = navigation.emit({ type: "tabPress", target: route.key, canPreventDefault: true });
               if (!focused && !event.defaultPrevented) navigation.navigate(route.name);

@@ -46,13 +46,16 @@ export default function AuthProfileEditorScreen() {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      if (!accessToken) return;
+      if (!user || !accessToken) return;
       const localAvatar = await getLocalAvatarForUser(String(user?.id || ""));
       if (!cancelled && localAvatar) {
         setAvatarUrl(localAvatar);
       }
       try {
         const p = await getServerProfile(accessToken);
+        if (!p || cancelled) {
+          return;
+        }
         if (!cancelled) {
           setDisplayName(p.display_name ?? "");
           setFirstName(p.first_name ?? "");
@@ -79,18 +82,22 @@ export default function AuthProfileEditorScreen() {
   }, [accessToken, user?.id]);
 
   const onSave = async () => {
-    if (!accessToken) return;
+    if (!user || !accessToken) return;
     setSaving(true);
     setMessage("");
     try {
-      await putServerProfile(accessToken, {
+      const next = await putServerProfile(accessToken, {
         display_name: displayName.trim() || `${firstName.trim()} ${lastName.trim()}`.trim() || "Utilisateur",
         first_name: firstName.trim(),
         last_name: lastName.trim(),
         phone: phone.trim(),
         country: country.trim(),
       });
-      setMessage("Profil mis à jour.");
+      if (next) {
+        setMessage("Profil mis à jour.");
+      } else {
+        setMessage("");
+      }
     } catch {
       setMessage("Impossible de mettre à jour le profil.");
     } finally {
@@ -99,7 +106,7 @@ export default function AuthProfileEditorScreen() {
   };
 
   const onPickPhoto = async () => {
-    if (!accessToken) return;
+    if (!user || !accessToken) return;
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       setMessage("Autorisation photo refusée.");
@@ -125,6 +132,10 @@ export default function AuthProfileEditorScreen() {
         asset.base64,
         asset.mimeType || "image/jpeg"
       );
+      if (!profile) {
+        setMessage("");
+        return;
+      }
       const serverAvatar = profile.avatar_url || asset.uri || "";
       setAvatarUrl(serverAvatar);
       if (user?.id && serverAvatar) {

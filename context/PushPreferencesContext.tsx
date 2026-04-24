@@ -50,8 +50,13 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
     if (isLoggedIn && accessToken) {
       try {
         const p = await getServerPreferences(accessToken);
-        setPrefs(p);
-        setMasterOnState(anyPushChannelOn(p) && p.push_enabled);
+        if (p == null) {
+          setPrefs(null);
+          setMasterOnState(false);
+        } else {
+          setPrefs(p);
+          setMasterOnState(anyPushChannelOn(p) && p.push_enabled);
+        }
         setReady(true);
         return;
       } catch {
@@ -85,6 +90,10 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
       try {
         const toSave = withSyncedPushEnabled(next);
         const saved = await putServerPreferences(accessToken, toSave);
+        if (saved == null) {
+          setSaving(false);
+          return null;
+        }
         setPrefs(saved);
         setMasterOnState(anyPushChannelOn(saved) && saved.push_enabled);
         if (saved.push_enabled) {
@@ -93,6 +102,9 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
               requestPermission: true,
             });
             if (!reg.ok) {
+              if (reg.reason === "unauthorized") {
+                return saved;
+              }
               const st = await getPushPermissionStatus();
               if (st === "denied" || reg.reason === "permission_denied") {
                 setPushInfo("Autorisation notifications refusée sur cet appareil.");
@@ -132,10 +144,19 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
       setSaving(true);
       try {
         if (isLoggedIn && accessToken && user) {
-          const current = prefs ?? (await getServerPreferences(accessToken));
+          const fromServer = await getServerPreferences(accessToken);
+          const current =
+            prefs ?? (fromServer == null ? null : fromServer);
+          if (current == null) {
+            setSaving(false);
+            return;
+          }
           if (next) {
             const reg = await registerPushDevice(accessToken, { requestPermission: true });
             if (!reg.ok) {
+              if (reg.reason === "unauthorized") {
+                return;
+              }
               const st = await getPushPermissionStatus();
               if (st === "denied" || reg.reason === "permission_denied") {
                 setPushInfo("Autorisation notifications refusée sur cet appareil.");
@@ -158,8 +179,10 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
                 push_cote_ivoire: true,
               })
             );
-            setPrefs(saved);
-            setMasterOnState(anyPushChannelOn(saved) && saved.push_enabled);
+            if (saved != null) {
+              setPrefs(saved);
+              setMasterOnState(anyPushChannelOn(saved) && saved.push_enabled);
+            }
           } else {
             const saved = await putServerPreferences(
               accessToken,
@@ -171,7 +194,9 @@ export function PushPreferencesProvider({ children }: { children: React.ReactNod
                 push_enabled: false,
               })
             );
-            setPrefs(saved);
+            if (saved != null) {
+              setPrefs(saved);
+            }
             setMasterOnState(false);
             try {
               await unregisterPushDevice(accessToken);

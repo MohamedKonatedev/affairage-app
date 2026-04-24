@@ -77,7 +77,10 @@ export default function SettingsScreen() {
       if (!user || !accessToken) return;
       try {
         const data = await getServerPreferences(accessToken);
-        if (!cancelled) setPrefs(data);
+        if (!cancelled) {
+          if (data == null) setPrefs(null);
+          else setPrefs(data);
+        }
       } catch {
         if (!cancelled) setPrefs(null);
       }
@@ -117,7 +120,9 @@ export default function SettingsScreen() {
     setPrefs(next);
     try {
       const saved = await putServerPreferences(accessToken, next);
-      setPrefs(saved);
+      if (saved != null) {
+        setPrefs(saved);
+      }
     } finally {
       setSaving(false);
     }
@@ -154,6 +159,9 @@ export default function SettingsScreen() {
       return;
     }
     if (!reg.ok) {
+      if (reg.reason === "unauthorized") {
+        return;
+      }
       if (statusBefore === "denied" || reg.reason === "permission_denied") {
         setPushInfo("Notifications desactivees: autorisation refusee sur cet appareil.");
       } else if (reg.reason === "token_unavailable") {

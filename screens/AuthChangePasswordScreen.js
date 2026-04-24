@@ -24,13 +24,17 @@ export default function AuthChangePasswordScreen() {
     setSaving(true);
     setMessage("");
     try {
-      await changeServerPassword(accessToken, {
+      const ok = await changeServerPassword(accessToken, {
         current_password: currentPassword,
         new_password: newPassword,
       });
-      setCurrentPassword("");
-      setNewPassword("");
-      setMessage("Mot de passe modifie.");
+      if (ok) {
+        setCurrentPassword("");
+        setNewPassword("");
+        setMessage("Mot de passe modifie.");
+      } else {
+        setMessage("");
+      }
     } catch {
       setMessage("Impossible de changer le mot de passe.");
     } finally {

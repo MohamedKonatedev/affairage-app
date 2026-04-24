@@ -64,7 +64,18 @@ export type UserHistoryRow = {
   viewed_at?: string;
 };
 
-async function authJson<T>(url: string, accessToken: string, init: RequestInit = {}): Promise<T> {
+/**
+ * JSON authentifié. `null` = pas de token, 401 ou 403 (ne pas lancer, ne pas bruit console).
+ * Les autres codes HTTP lèvent `http_${status}`.
+ */
+async function authJson<T>(
+  url: string,
+  accessToken: string | null | undefined,
+  init: RequestInit = {}
+): Promise<T | null> {
+  if (!accessToken) {
+    return null;
+  }
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -74,17 +85,60 @@ async function authJson<T>(url: string, accessToken: string, init: RequestInit =
       ...(init.headers ?? {}),
     },
   });
+  if (res.status === 401 || res.status === 403) {
+    return null;
+  }
   if (!res.ok) {
     throw new Error(`http_${res.status}`);
   }
-  return (await res.json()) as T;
+  const text = await res.text();
+  if (!text.trim()) {
+    return {} as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }
 
-export async function getServerFavorites(accessToken: string): Promise<UserFavoriteRow[]> {
+/**
+ * POST/PUT/DELETE : true = 2xx, false = 401/403/sans token (silencieux).
+ */
+async function authRequest(
+  url: string,
+  accessToken: string | null | undefined,
+  init: RequestInit = {}
+): Promise<boolean> {
+  if (!accessToken) {
+    return false;
+  }
+  const res = await fetch(url, {
+    ...init,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+      ...(init.headers ?? {}),
+    },
+  });
+  if (res.status === 401 || res.status === 403) {
+    return false;
+  }
+  if (!res.ok) {
+    throw new Error(`http_${res.status}`);
+  }
+  return true;
+}
+
+export async function getServerFavorites(
+  accessToken: string
+): Promise<UserFavoriteRow[] | null> {
   const data = await authJson<{ items?: UserFavoriteRow[] }>(
     makeAuthUrl("/wp-json/affairage/v1/favorites"),
     accessToken
   );
+  if (data == null) return null;
   return Array.isArray(data?.items) ? data.items : [];
 }
 
@@ -92,8 +146,8 @@ export async function addServerFavorite(
   accessToken: string,
   articleId: string,
   sourceId: string
-): Promise<void> {
-  await authJson(
+): Promise<boolean> {
+  return authRequest(
     makeAuthUrl("/wp-json/affairage/v1/favorites"),
     accessToken,
     {
@@ -110,20 +164,25 @@ export async function deleteServerFavorite(
   accessToken: string,
   articleId: string,
   sourceId?: string
-): Promise<void> {
+): Promise<boolean> {
   const qs = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : "";
-  await authJson(
+  return authRequest(
     makeAuthUrl(`/wp-json/affairage/v1/favorites/${encodeURIComponent(articleId)}${qs}`),
     accessToken,
     { method: "DELETE" }
   );
 }
 
-export async function getServerPreferences(accessToken: string): Promise<UserPreferences> {
+export async function getServerPreferences(
+  accessToken: string
+): Promise<UserPreferences | null> {
   const data = await authJson<{ preferences?: UserPreferences }>(
     makeAuthUrl("/wp-json/affairage/v1/preferences"),
     accessToken
   );
+  if (data == null) {
+    return null;
+  }
   const raw = data.preferences;
   if (!raw) {
     return {
@@ -178,7 +237,7 @@ function normalizeUserPreferences(p: Partial<UserPreferences>): UserPreferences 
 export async function putServerPreferences(
   accessToken: string,
   payload: UserPreferences
-): Promise<UserPreferences> {
+): Promise<UserPreferences | null> {
   const data = await authJson<{ preferences?: UserPreferences }>(
     makeAuthUrl("/wp-json/affairage/v1/preferences"),
     accessToken,
@@ -187,14 +246,17 @@ export async function putServerPreferences(
       body: JSON.stringify(payload),
     }
   );
+  if (data == null) {
+    return null;
+  }
   return data.preferences ?? payload;
 }
 
 export async function registerServerDevice(
   accessToken: string,
   payload: DeviceRegistrationPayload
-): Promise<void> {
-  await authJson(
+): Promise<boolean> {
+  return authRequest(
     makeAuthUrl("/wp-json/affairage/v1/devices/register"),
     accessToken,
     {
@@ -208,7 +270,7 @@ export async function unregisterServerDevice(
   accessToken: string,
   pushToken: string
 ): Promise<void> {
-  await authJson(
+  await authRequest(
     makeAuthUrl("/wp-json/affairage/v1/devices/unregister"),
     accessToken,
     {
@@ -243,11 +305,16 @@ export async function unregisterPublicDevice(pushToken: string): Promise<void> {
   });
 }
 
-export async function getServerProfile(accessToken: string): Promise<UserProfile> {
+export async function getServerProfile(
+  accessToken: string
+): Promise<UserProfile | null> {
   const data = await authJson<{ profile?: UserProfile }>(
     makeAuthUrl("/wp-json/affairage/v1/profile"),
     accessToken
   );
+  if (data == null) {
+    return null;
+  }
   if (!data.profile) throw new Error("profile_missing");
   return data.profile;
 }
@@ -262,7 +329,7 @@ export async function putServerProfile(
     phone?: string;
     country?: string;
   }
-): Promise<UserProfile> {
+): Promise<UserProfile | null> {
   const data = await authJson<{ profile?: UserProfile }>(
     makeAuthUrl("/wp-json/affairage/v1/profile"),
     accessToken,
@@ -271,6 +338,9 @@ export async function putServerProfile(
       body: JSON.stringify(payload),
     }
   );
+  if (data == null) {
+    return null;
+  }
   if (!data.profile) throw new Error("profile_missing");
   return data.profile;
 }
@@ -279,7 +349,7 @@ export async function uploadServerAvatar(
   accessToken: string,
   imageBase64: string,
   mimeType: string
-): Promise<UserProfile> {
+): Promise<UserProfile | null> {
   const data = await authJson<{ profile?: UserProfile }>(
     makeAuthUrl("/wp-json/affairage/v1/profile/avatar"),
     accessToken,
@@ -291,6 +361,9 @@ export async function uploadServerAvatar(
       }),
     }
   );
+  if (data == null) {
+    return null;
+  }
   if (!data.profile) throw new Error("profile_missing");
   return data.profile;
 }
@@ -298,8 +371,8 @@ export async function uploadServerAvatar(
 export async function changeServerPassword(
   accessToken: string,
   payload: { current_password: string; new_password: string }
-): Promise<void> {
-  await authJson(
+): Promise<boolean> {
+  return authRequest(
     makeAuthUrl("/wp-json/affairage/v1/profile/change-password"),
     accessToken,
     {
@@ -309,11 +382,16 @@ export async function changeServerPassword(
   );
 }
 
-export async function getServerSessions(accessToken: string): Promise<UserSessionRow[]> {
+export async function getServerSessions(
+  accessToken: string
+): Promise<UserSessionRow[] | null> {
   const data = await authJson<{ items?: UserSessionRow[] }>(
     makeAuthUrl("/wp-json/affairage/v1/auth/sessions"),
     accessToken
   );
+  if (data == null) {
+    return null;
+  }
   return Array.isArray(data.items) ? data.items : [];
 }
 
@@ -321,18 +399,23 @@ export async function revokeServerSession(
   accessToken: string,
   sessionId: number
 ): Promise<void> {
-  await authJson(
+  await authRequest(
     makeAuthUrl(`/wp-json/affairage/v1/auth/sessions/${sessionId}`),
     accessToken,
     { method: "DELETE" }
   );
 }
 
-export async function getServerHistory(accessToken: string): Promise<UserHistoryRow[]> {
+export async function getServerHistory(
+  accessToken: string
+): Promise<UserHistoryRow[] | null> {
   const data = await authJson<{ items?: UserHistoryRow[] }>(
     makeAuthUrl("/wp-json/affairage/v1/history"),
     accessToken
   );
+  if (data == null) {
+    return null;
+  }
   return Array.isArray(data.items) ? data.items : [];
 }
 
@@ -341,7 +424,7 @@ export async function addServerHistory(
   articleId: string,
   sourceId: string
 ): Promise<void> {
-  await authJson(
+  await authRequest(
     makeAuthUrl("/wp-json/affairage/v1/history"),
     accessToken,
     {
@@ -360,7 +443,7 @@ export async function deleteServerHistory(
   sourceId: string
 ): Promise<void> {
   const qs = `?source_id=${encodeURIComponent(sourceId)}`;
-  await authJson(
+  await authRequest(
     makeAuthUrl(`/wp-json/affairage/v1/history/${encodeURIComponent(articleId)}${qs}`),
     accessToken,
     { method: "DELETE" }
@@ -370,8 +453,8 @@ export async function deleteServerHistory(
 export async function deleteServerAccount(
   accessToken: string,
   currentPassword: string
-): Promise<void> {
-  await authJson(
+): Promise<boolean> {
+  return authRequest(
     makeAuthUrl("/wp-json/affairage/v1/profile/delete-account"),
     accessToken,
     {

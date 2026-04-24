@@ -1,10 +1,10 @@
+import { Image } from "expo-image";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   Animated,
-  Image,
   FlatList,
   ScrollView,
   StyleSheet,
@@ -33,7 +33,7 @@ import { getLocalHistoryEntries, removeLocalHistoryEntry } from "../services/dom
 export default function AuthHistoryScreen() {
   const router = useRouter();
   const { locale } = useLocale();
-  const { accessToken } = useAuth();
+  const { accessToken, user } = useAuth();
   const { colors } = useThemeMode();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const initSnap = peekHistoryDisplayCache();
@@ -53,7 +53,7 @@ export default function AuthHistoryScreen() {
       setLoading(true);
     }
 
-    if (!accessToken) {
+    if (!user || !accessToken) {
       const localRows = await getLocalHistoryEntries();
       const localItems = localRows.map((x) => ({
         id: Number(x.articleId) || 0,
@@ -69,6 +69,20 @@ export default function AuthHistoryScreen() {
     }
     try {
       let rows = await getServerHistory(accessToken);
+      if (rows == null) {
+        const localRows = await getLocalHistoryEntries();
+        const localItems = localRows.map((x) => ({
+          id: Number(x.articleId) || 0,
+          _sourceId: String(x.sourceId || "affairage").toLowerCase(),
+          _sourceName: x.sourceName || "AFFAIRAGE.CI",
+          title: { rendered: x.title || `Article ${x.articleId}` },
+          featured_image_src: x.imageUrl || "",
+        }));
+        setItems(localItems);
+        setLoading(false);
+        void saveHistoryDisplayCache(localItems);
+        return;
+      }
       if (!Array.isArray(rows) || rows.length === 0) {
         const localRows = await getLocalHistoryEntries();
         rows = localRows.map((x) => ({
@@ -155,7 +169,7 @@ export default function AuthHistoryScreen() {
     } finally {
       setLoading(false);
     }
-  }, [accessToken]);
+  }, [accessToken, user?.id]);
 
   useEffect(() => {
     void load();
@@ -190,7 +204,7 @@ export default function AuthHistoryScreen() {
                 void saveHistoryDisplayCache(next);
                 return next;
               });
-              if (accessToken) {
+              if (user && accessToken) {
                 void deleteServerHistory(accessToken, aid, sid).catch(() => undefined);
               }
             })();
@@ -198,14 +212,14 @@ export default function AuthHistoryScreen() {
         },
       ]);
     },
-    [accessToken]
+    [accessToken, user]
   );
 
   return (
     <ScreenShell hideHeader>
       <AuthOrangeHeader title="Historique" onBack={() => router.back()} />
       <View style={styles.root}>
-        {loading ? (
+        {loading && items.length === 0 ? (
           <ActivityIndicator color={colors.brandOrange} />
         ) : (
           <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -273,6 +287,10 @@ function HistorySections({ items, onOpen, onRemove, colors }) {
                 <Image
                   source={{ uri: getImage(item) }}
                   style={stylesShared.carouselImage}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                  recyclingKey={`hist-aff-${item.id}`}
                 />
               ) : (
                 <View style={[stylesShared.carouselImage, { backgroundColor: colors.border }]} />
@@ -330,6 +348,10 @@ function MediaCarousel({ items, onOpen, onRemove, colors }) {
             <Image
               source={{ uri: getImage(item) }}
               style={stylesShared.carouselImage}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+              transition={0}
+              recyclingKey={`hist-mc-${item.id}`}
             />
           ) : (
             <View style={[stylesShared.carouselImage, { backgroundColor: colors.border }]} />

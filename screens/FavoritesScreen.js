@@ -1,11 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { useRouter, useSegments } from "expo-router";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
-  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,7 +23,7 @@ import {
 } from "../context/FavoritesContext";
 import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
-import { peekListCacheMemory, writeListCache } from "../lib/list-cache";
+import { peekListCacheMemory, readListCache, writeListCache } from "../lib/list-cache";
 import {
   formatDateTime,
   getImage,
@@ -73,8 +73,12 @@ export default function FavoritesScreen() {
       return;
     }
     const scope = favoritesCacheScope(favoriteKeys);
+    await readListCache(scope, locale);
     const mem = peekListCacheMemory(scope, locale);
-    if (!Array.isArray(mem) || !mem.length) {
+    if (Array.isArray(mem) && mem.length) {
+      setPosts(mem);
+      setLoading(false);
+    } else {
       setLoading(true);
     }
     try {
@@ -83,7 +87,7 @@ export default function FavoritesScreen() {
       setPosts(flat);
       void writeListCache(scope, locale, flat);
     } catch {
-      setPosts([]);
+      setPosts((prev) => (Array.isArray(prev) && prev.length > 0 ? prev : []));
     } finally {
       setLoading(false);
     }
@@ -162,7 +166,8 @@ export default function FavoritesScreen() {
         </View>
       ) : null}
 
-      {!hydrated || loading ? (
+      {!hydrated ||
+      (loading && posts.length === 0 && favoriteKeys.length > 0) ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.brandOrange} />
         </View>
@@ -221,7 +226,14 @@ function SourceCarousel({ items, onOpen, colors, t }) {
             onPress={() => onOpen(item)}
           >
             {img ? (
-              <Image source={{ uri: img }} style={stylesShared.carouselImage} />
+              <Image
+                source={{ uri: img }}
+                style={stylesShared.carouselImage}
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={0}
+                recyclingKey={`fav-${item._sourceId}-${item.id}`}
+              />
             ) : (
               <View style={[stylesShared.carouselImage, { backgroundColor: colors.border }]} />
             )}

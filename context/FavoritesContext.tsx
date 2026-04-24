@@ -231,6 +231,9 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
       try {
         // 1) Read server truth first
         const firstServerRows = await getServerFavorites(accessToken);
+        if (firstServerRows == null || cancelled || !user || !accessToken) {
+          return;
+        }
         const serverKeysBefore = mapServerRowsToKeys(firstServerRows);
         const localKeys = normalizeFavoriteKeys(favoriteKeys);
 
@@ -239,26 +242,44 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         const pending = dedupeQueue([...queue, ...mergeAddOps]);
         let successCount = 0;
         for (const op of pending) {
+          if (cancelled || !user || !accessToken) {
+            return;
+          }
           try {
-            if (op.type === "add") {
-              await addServerFavorite(accessToken, String(op.postId), op.sourceId);
-            } else {
-              await deleteServerFavorite(accessToken, String(op.postId), op.sourceId);
+            const stepOk =
+              op.type === "add"
+                ? await addServerFavorite(
+                    accessToken,
+                    String(op.postId),
+                    op.sourceId
+                  )
+                : await deleteServerFavorite(
+                    accessToken,
+                    String(op.postId),
+                    op.sourceId
+                  );
+            if (!stepOk) {
+              break;
             }
             successCount += 1;
           } catch {
             break;
           }
         }
-        if (!cancelled) {
+        if (!cancelled && user && accessToken) {
           const remaining = pending.slice(successCount);
           setQueue(remaining);
           await persistQueue(remaining);
         }
 
         // 3) Re-read server and reflect it in UI/storage (server is final source when connected)
+        if (cancelled || !user || !accessToken) {
+          return;
+        }
         const serverRows = await getServerFavorites(accessToken);
-        if (cancelled) return;
+        if (cancelled || serverRows == null) {
+          return;
+        }
         const serverKeys = mapServerRowsToKeys(serverRows);
         setFavoriteKeys((prev) => {
           const prevNorm = normalizeFavoriteKeys(prev);
@@ -272,8 +293,9 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         didInitialServerSyncRef.current = true;
       } catch {
         // Keep optimistic UI, queue retained for automatic retry.
+      } finally {
+        syncInFlightRef.current = false;
       }
-      syncInFlightRef.current = false;
     };
     void flushQueueAndSync();
     return () => {

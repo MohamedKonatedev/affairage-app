@@ -6,6 +6,8 @@ import { AppState, type AppStateStatus, Pressable, StyleSheet, Text, TouchableOp
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Typography } from "../constants/theme";
+import { useLocale } from "../context/LocaleContext";
+import { pushArticleById } from "../lib/open-article-from-post";
 import {
   BANNER_TTL_MS,
   clearUrgentBanner,
@@ -96,6 +98,7 @@ export function UrgentOverlay() {
   const pathname = usePathname() || "";
   const isArticle = pathname.includes("article");
   const router = useRouter();
+  const { locale } = useLocale();
   const [banner, setBanner] = useState<{
     title: string;
     headline: string;
@@ -306,9 +309,8 @@ export function UrgentOverlay() {
     const postId = banner.postId;
     const sourceId = banner.sourceId;
     dismissBanner();
-    router.push({
-      pathname: "/article/[postId]",
-      params: { postId, sourceId },
+    pushArticleById(router, locale, postId, sourceId, {
+      title: banner.headline || banner.title,
     });
   };
 

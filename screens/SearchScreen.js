@@ -1,10 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
+import { Image } from "expo-image";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   StyleSheet,
   Text,
   TextInput,
@@ -129,7 +129,13 @@ export default function SearchScreen() {
               onPress={() => openArticle(item)}
             >
               {img ? (
-                <Image source={{ uri: img }} style={styles.thumb} />
+                <Image
+                  source={{ uri: img }}
+                  style={styles.thumb}
+                  contentFit="cover"
+                  cachePolicy="memory-disk"
+                  transition={0}
+                />
               ) : (
                 <View style={[styles.thumb, styles.thumbPh]} />
               )}

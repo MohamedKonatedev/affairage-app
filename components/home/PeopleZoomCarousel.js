@@ -13,7 +13,7 @@ const { width: WIN_W } = Dimensions.get("window");
 /** Même zone utile que `contentWrapper` (padding 16+16) sur la home. */
 const VIEW_W = WIN_W - 32;
 /** Espacement entre cartes PEOPLE (le scale s’applique à toute la carte). */
-const H_GAP = 26;
+const H_GAP = 20;
 
 const AnimatedFlatList = Animated.createAnimatedComponent(FlatList);
 
@@ -37,13 +37,13 @@ function PeopleItem({
     const dist = Math.abs(itemCenterX - centerViewport);
     const scale = interpolate(
       dist,
-      [0, itemTotal * 0.85, itemTotal * 1.6],
-      [1.14, 1, 0.9],
+      [0, itemTotal * 0.4, itemTotal * 0.85, itemTotal * 1.45],
+      [1.1, 1, 0.9, 0.86],
       Extrapolation.CLAMP
     );
     return {
       transform: [{ scale }],
-      zIndex: scale >= 1.06 ? 2 : 1,
+      zIndex: scale >= 1.02 ? 2 : 1,
     };
   }, [itemCenterX, itemTotal]);
 
@@ -118,6 +118,7 @@ export default function PeopleZoomCarousel({
       snapToInterval={itemTotal}
       snapToAlignment="start"
       disableIntervalMomentum
+      removeClippedSubviews={false}
       contentContainerStyle={{
         paddingLeft: leftPad,
         paddingRight: leftPad,

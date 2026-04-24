@@ -31,8 +31,39 @@ import { Typography } from "../constants/theme";
 const TAB_BAR_CLEARANCE = 88;
 
 /**
+ * Injected on pages chargées en `uri` (player site) — logs si un élément `video` est présent.
+ * Ne remplace pas le player du site, diagnostic uniquement.
+ */
+const SITE_PLAYER_INSTRUMENTATION_JS = `(function () {
+  try {
+    var post = function (o) {
+      try {
+        if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(o));
+        }
+      } catch (e) {}
+    };
+    var v = document.querySelector("video");
+    if (!v) { post({ ev: "injected_no_video", ts: Date.now() }); return; }
+    post({ ev: "injected_has_video", ts: Date.now() });
+    v.addEventListener("playing", function () { post({ ev: "playing", from: "site_injected", ts: Date.now() }); });
+    v.addEventListener("canplay", function () { post({ ev: "canplay", from: "site_injected", ts: Date.now() }); });
+    v.addEventListener("waiting", function () { post({ ev: "waiting", from: "site_injected", ts: Date.now() }); });
+    v.addEventListener("error", function () {
+      var err = (v && v.error) ? { code: v.error.code, message: v.error.message } : {};
+      post({ ev: "video_error", from: "site_injected", videoError: err, ts: Date.now() });
+    });
+  } catch (e) {
+    if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+      window.ReactNativeWebView.postMessage(JSON.stringify({ ev: "injected_error", err: String(e) }));
+    }
+  }
+})(); true;`;
+
+/**
  * Lecteur HTML5 intégré : contrôles type navigateur (plein écran, piste audio, sous-titres si le M3U8 en propose).
  * `expo-av` + useNativeControls = barre système minimaliste (souvent sans volume in-app ni CC).
+ * Instrumentation : postMessage vers React Native (playing, canplay, waiting, hls.js ERROR, etc.).
  */
 function buildLiveInlinePlayerHtml(hlsUrl) {
   const srcJson = JSON.stringify(hlsUrl);
@@ -54,24 +85,187 @@ function buildLiveInlinePlayerHtml(hlsUrl) {
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.7"></script>
   <script>
     (function () {
+      var STALL_RECOVER_MS = 3000;
+      /** 2 tics soft (3s chacun) avant rechargement source in-page, puis 2 hard avant reset WebView. */
+      var N_SOFT_BEFORE_HARD = 3;
+      var N_HARD_BEFORE_WEBVIEW = 2;
+
+      function postEv(ev, extra) {
+        var o = { ev: ev, ts: Date.now() };
+        if (extra && typeof extra === "object") {
+          for (var k in extra) { if (Object.prototype.hasOwnProperty.call(extra, k)) o[k] = extra[k]; }
+        }
+        try {
+          if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+            window.ReactNativeWebView.postMessage(JSON.stringify(o));
+          }
+        } catch (e) {
+          try {
+            if (window.ReactNativeWebView && window.ReactNativeWebView.postMessage) {
+              window.ReactNativeWebView.postMessage(
+                JSON.stringify({ ev: "post_to_rn_error", err: String(e) })
+              );
+            }
+          } catch (e2) {}
+        }
+      }
+
       var src = ${srcJson};
+      postEv("html_boot", { src: src, stage: "after_scripts" });
       var v = document.getElementById("v");
-      if (!v) return;
+      if (!v) {
+        postEv("video_missing", {});
+        return;
+      }
+
+      var h = null;
+      var stallTimer = null;
+      var hasGoodProgress = true;
+      var lastKnownTime = -1;
+      var softRecoveriesSinceProgress = 0;
+      var hardInPageCount = 0;
+
+      function clearStallTimer() {
+        if (stallTimer) {
+          clearTimeout(stallTimer);
+          stallTimer = null;
+        }
+      }
+
+      function markGoodProgress() {
+        hasGoodProgress = true;
+        softRecoveriesSinceProgress = 0;
+        hardInPageCount = 0;
+        clearStallTimer();
+      }
+
+      function bindHlsErrorHandler(instance) {
+        if (!instance) return;
+        instance.on(Hls.Events.ERROR, function (_, data) {
+          var fatal = !!(data && data.fatal);
+          var errMsg = data && data.error && (data.error.message || String(data.error));
+          postEv("hls_error", {
+            fatal: fatal,
+            hlsType: (data && data.type) || "",
+            hlsDetails: (data && data.details) || "",
+            hlsMessage: errMsg || "",
+            willTryNativeSrcFallback: fatal
+          });
+          if (data && data.fatal) {
+            try { instance.destroy(); } catch (e1) {}
+            h = null;
+            try { v.removeAttribute("src"); v.load(); } catch (e2) {}
+            try { v.src = src; } catch (e3) {}
+            postEv("hls_fatal_recovery_attempt", { setVideoSrc: true });
+          }
+        });
+      }
+
+      function softStallRecovery() {
+        try {
+          if (h) {
+            try { h.startLoad(); } catch (e) {}
+          }
+        } catch (e) {}
+        try {
+          if (v.play) v.play().catch(function () {});
+        } catch (e) {}
+        postEv("stall_recover_soft", { hls: !!h, softSinceProgress: softRecoveriesSinceProgress });
+      }
+
+      function hardReloadSourceInPage() {
+        hardInPageCount++;
+        postEv("stall_recover_hard", { hardInPage: hardInPageCount });
+        try {
+          if (h) {
+            try { h.destroy(); } catch (e) {}
+            h = null;
+          }
+        } catch (e) {}
+        try { v.pause(); } catch (e) {}
+        try { v.removeAttribute("src"); v.load(); } catch (e) {}
+        if (v.canPlayType("application/vnd.apple.mpegurl")) {
+          v.src = src;
+          try { v.play && v.play().catch(function () {}); } catch (e) {}
+          return;
+        }
+        if (window.Hls && Hls.isSupported()) {
+          h = new Hls({ enableWorker: false, lowLatencyMode: true });
+          h.loadSource(src);
+          h.attachMedia(v);
+          bindHlsErrorHandler(h);
+          try { v.play && v.play().catch(function () {}); } catch (e) {}
+          return;
+        }
+        v.src = src;
+        try { v.play && v.play().catch(function () {}); } catch (e) {}
+      }
+
+      function onStallTimer() {
+        stallTimer = null;
+        if (hasGoodProgress) return;
+        softRecoveriesSinceProgress++;
+        postEv("stall_3s_tick", { step: softRecoveriesSinceProgress });
+        if (softRecoveriesSinceProgress < N_SOFT_BEFORE_HARD) {
+          softStallRecovery();
+        } else {
+          softRecoveriesSinceProgress = 0;
+          if (hardInPageCount < N_HARD_BEFORE_WEBVIEW) {
+            hardReloadSourceInPage();
+          } else {
+            postEv("need_webview_reset", { hardInPage: hardInPageCount, reason: "stall_cascade" });
+            hardInPageCount = 0;
+            return;
+          }
+        }
+        if (!hasGoodProgress) {
+          stallTimer = setTimeout(onStallTimer, STALL_RECOVER_MS);
+        }
+      }
+
+      v.addEventListener("playing", function () {
+        markGoodProgress();
+        postEv("playing", { target: "video" });
+      });
+      v.addEventListener("canplay", function () { postEv("canplay", { target: "video" }); });
+      v.addEventListener("canplaythrough", function () { postEv("canplaythrough", { target: "video" }); });
+      v.addEventListener("waiting", function () { postEv("waiting", { target: "video" }); });
+      v.addEventListener("timeupdate", function () {
+        var t = v.currentTime;
+        if (t > lastKnownTime) {
+          lastKnownTime = t;
+          hasGoodProgress = true;
+          softRecoveriesSinceProgress = 0;
+          hardInPageCount = 0;
+          clearStallTimer();
+        }
+      });
+      v.addEventListener("stalled", function () {
+        postEv("stalled", { target: "video" });
+        hasGoodProgress = false;
+        if (stallTimer) return;
+        stallTimer = setTimeout(onStallTimer, STALL_RECOVER_MS);
+      });
+      v.addEventListener("loadstart", function () { postEv("video_loadstart", { target: "video" }); });
+      v.addEventListener("error", function () {
+        var m = (v && v.error) ? { code: v.error.code, message: v.error.message } : {};
+        postEv("video_error", { target: "video", videoError: m });
+      });
+
       if (v.canPlayType("application/vnd.apple.mpegurl")) {
+        postEv("hls_path", { mode: "native_hls" });
         v.src = src;
         return;
       }
       if (window.Hls && Hls.isSupported()) {
-        var h = new Hls({ enableWorker: false, lowLatencyMode: true });
+        postEv("hls_path", { mode: "hls_js" });
+        h = new Hls({ enableWorker: false, lowLatencyMode: true });
         h.loadSource(src);
         h.attachMedia(v);
-        h.on(Hls.Events.ERROR, function (_, data) {
-          if (data && data.fatal) {
-            try { v.src = src; } catch (e) {}
-          }
-        });
+        bindHlsErrorHandler(h);
         return;
       }
+      postEv("hls_path", { mode: "fallback_src" });
       v.src = src;
     })();
   </script>
@@ -89,6 +283,8 @@ export default function DirectTVScreenNative() {
   const { colors } = useThemeMode();
   const styles = useMemo(() => createDirectTvStyles(colors), [colors]);
   const webRef = useRef(null);
+  const webviewStallResets = useRef(0);
+  const [webViewKey, setWebViewKey] = useState(0);
 
   const useSitePlayer =
     typeof LIVE_STREAM_PLAYER_PAGE_URL === "string" &&
@@ -100,6 +296,7 @@ export default function DirectTVScreenNative() {
 
   useEffect(() => {
     if (isFocused) return;
+    webviewStallResets.current = 0;
     setBusy(false);
     webRef.current?.injectJavaScript(
       `(function(){try{var v=document.querySelector("video");if(v)v.pause();}catch(e){}})();true;`
@@ -108,9 +305,11 @@ export default function DirectTVScreenNative() {
 
   useEffect(() => {
     if (!isFocused || failed) return;
-    const hideBusyTimer = setTimeout(() => setBusy(false), 8000);
+    const hideBusyTimer = setTimeout(() => {
+      setBusy(false);
+    }, 8000);
     return () => clearTimeout(hideBusyTimer);
-  }, [isFocused, failed]);
+  }, [isFocused, failed, useSitePlayer]);
 
   useEffect(() => {
     if (!isFocused || failed) return;
@@ -119,7 +318,41 @@ export default function DirectTVScreenNative() {
       webRef.current?.injectJavaScript(playJs);
     }, 400);
     return () => clearTimeout(id);
-  }, [isFocused, failed]);
+  }, [isFocused, failed, webViewKey]);
+
+  const onPlayerMessage = useCallback(
+    (event) => {
+      const raw = event?.nativeEvent?.data;
+      let msg = null;
+      try {
+        msg = typeof raw === "string" ? JSON.parse(raw) : null;
+      } catch {
+        if (raw) {
+          console.warn("[DirectTV] onMessage: invalid JSON", String(raw).slice(0, 200));
+        }
+        return;
+      }
+      if (!msg || typeof msg !== "object") return;
+      if (msg.ev === "need_webview_reset" && !useSitePlayer) {
+        webviewStallResets.current += 1;
+        if (webviewStallResets.current > 5) {
+          console.warn(
+            "[DirectTV] WebView stall remounts capped (5); live may need a tab change or relaunch."
+          );
+          return;
+        }
+        setFailed(false);
+        setBusy(true);
+        setWebViewKey((k) => k + 1);
+        return;
+      }
+      if (useSitePlayer) return;
+      if (msg.ev === "canplay" || msg.ev === "playing" || msg.ev === "canplaythrough") {
+        setBusy(false);
+      }
+    },
+    [useSitePlayer]
+  );
 
   const openSite = useCallback(() => {
     void WebBrowser.openBrowserAsync(BASE_URL);
@@ -164,6 +397,7 @@ export default function DirectTVScreenNative() {
           >
             {!failed ? (
               <WebView
+                key={String(webViewKey)}
                 ref={webRef}
                 style={StyleSheet.absoluteFill}
                 source={webSource}
@@ -177,12 +411,20 @@ export default function DirectTVScreenNative() {
                 bounces={false}
                 originWhitelist={["https://*", "http://*", "about:*"]}
                 mixedContentMode="compatibility"
+                onMessage={onPlayerMessage}
+                injectedJavaScript={useSitePlayer ? SITE_PLAYER_INSTRUMENTATION_JS : undefined}
                 onLoadStart={() => {
                   setFailed(false);
                   setBusy(true);
                 }}
-                onLoadEnd={() => setBusy(false)}
-                onError={() => {
+                onLoadEnd={() => {
+                  if (useSitePlayer) setBusy(false);
+                }}
+                onHttpError={(e) => {
+                  console.warn("[DirectTV] WebView HTTP error", e?.nativeEvent);
+                }}
+                onError={(e) => {
+                  console.error("[DirectTV] WebView error", e?.nativeEvent);
                   setBusy(false);
                   setFailed(true);
                 }}

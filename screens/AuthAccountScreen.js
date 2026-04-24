@@ -12,7 +12,11 @@ import AuthOrangeHeader from "../components/header/AuthOrangeHeader";
 import { Typography } from "../constants/theme";
 import { useAuth } from "../context/AuthContext";
 import { useThemeMode } from "../context/ThemeContext";
-import { loadAccountProfileCache, saveAccountProfileCache } from "../lib/account-profile-cache";
+import {
+  loadAccountProfileCache,
+  peekAccountProfileCache,
+  saveAccountProfileCache,
+} from "../lib/account-profile-cache";
 import { getServerProfile } from "../services/domain/user-data";
 import {
   getLocalAvatarForUser,
@@ -26,9 +30,24 @@ export default function AuthAccountScreen() {
   const { colors } = useThemeMode();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [error, setError] = useState("");
-  const [profileName, setProfileName] = useState(user?.displayName ?? "");
-  const [profileEmail, setProfileEmail] = useState(user?.email ?? "");
-  const [profileAvatar, setProfileAvatar] = useState("");
+  const [profileName, setProfileName] = useState(() => {
+    if (!user?.id) return user?.displayName ?? "";
+    const p = peekAccountProfileCache();
+    if (p && p.userId === String(user.id) && p.displayName) return p.displayName;
+    return user?.displayName ?? "";
+  });
+  const [profileEmail, setProfileEmail] = useState(() => {
+    if (!user?.id) return user?.email ?? "";
+    const p = peekAccountProfileCache();
+    if (p && p.userId === String(user.id) && p.email) return p.email;
+    return user?.email ?? "";
+  });
+  const [profileAvatar, setProfileAvatar] = useState(() => {
+    if (!user?.id) return "";
+    const p = peekAccountProfileCache();
+    if (p && p.userId === String(user.id) && p.avatarUrl) return p.avatarUrl;
+    return "";
+  });
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [logoutAllLoading, setLogoutAllLoading] = useState(false);
   const [isLeaving, setIsLeaving] = useState(false);
@@ -58,6 +77,9 @@ export default function AuthAccountScreen() {
       const localAvatar = await getLocalAvatarForUser(String(user.id));
       if (localAvatar) setProfileAvatar((prev) => prev || localAvatar);
       const profile = await getServerProfile(accessToken);
+      if (!profile) {
+        return;
+      }
       const name = profile.display_name || user.displayName || "";
       const email = profile.email || user.email || "";
       const nextAvatar = profile.avatar_url || localAvatar || "";
@@ -87,8 +109,10 @@ export default function AuthAccountScreen() {
   useFocusEffect(
     useCallback(() => {
       void loadAccountData();
-      void refreshPushPrefs();
-    }, [loadAccountData, refreshPushPrefs])
+      if (user && accessToken) {
+        void refreshPushPrefs();
+      }
+    }, [loadAccountData, refreshPushPrefs, user, accessToken])
   );
 
   const onLogout = async () => {

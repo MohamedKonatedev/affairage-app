@@ -92,7 +92,7 @@ export default function CategoriesScreen() {
   const pageRef = useRef(1);
   const [, setCategoryLabelBump] = useState(0);
 
-  /** Hydratation synchrone depuis la RAM (instantané au changement de rubrique). */
+  /** RAM puis disque dès le layout (hydratation cold = souvent en RAM). */
   useLayoutEffect(() => {
     if (!parentCategoryId) return;
     const mem = peekListCacheMemory<CachedPayload>(cacheScope(parentCategoryId), locale);
@@ -110,6 +110,28 @@ export default function CategoriesScreen() {
       setHasMore(true);
       setNetworkReady(false);
     }
+    if (mem?.posts?.length) return;
+    let cancelled = false;
+    void (async () => {
+      const fromDisk = await readListCache<CachedPayload>(
+        cacheScope(parentCategoryId),
+        locale
+      );
+      if (cancelled) return;
+      if (fromDisk?.posts?.length) {
+        await ensureCategoryLabelCacheForPosts(fromDisk.posts, locale);
+        if (cancelled) return;
+        setPosts(fromDisk.posts);
+        const p = Number(fromDisk.page) || 1;
+        setPage(p);
+        pageRef.current = p;
+        setHasMore(fromDisk.posts.length >= PER_PAGE);
+        setNetworkReady(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [parentCategoryId, locale]);
 
   useEffect(() => {
@@ -133,22 +155,6 @@ export default function CategoriesScreen() {
     let cancelled = false;
 
     void (async () => {
-      const fromDisk = await readListCache<CachedPayload>(
-        cacheScope(parentCategoryId),
-        locale
-      );
-      if (cancelled) return;
-      if (fromDisk?.posts?.length) {
-        await ensureCategoryLabelCacheForPosts(fromDisk.posts, locale);
-        if (cancelled) return;
-        setPosts(fromDisk.posts);
-        const p = Number(fromDisk.page) || 1;
-        setPage(p);
-        pageRef.current = p;
-        setHasMore(fromDisk.posts.length >= PER_PAGE);
-        setNetworkReady(true);
-      }
-
       try {
         const { posts: data } = await fetchCategoryPostsWithChildren(
           parentCategoryId,
@@ -363,6 +369,7 @@ export default function CategoriesScreen() {
                       source={{ uri: featuredImage }}
                       style={styles.featuredImage}
                       contentFit="cover"
+                      cachePolicy="memory-disk"
                       transition={0}
                       recyclingKey={`catfeat-${featured.id}`}
                     />
@@ -408,6 +415,7 @@ export default function CategoriesScreen() {
                   source={{ uri: img }}
                   style={styles.itemImage}
                   contentFit="cover"
+                  cachePolicy="memory-disk"
                   transition={0}
                   recyclingKey={`catrow-${item.id}`}
                 />

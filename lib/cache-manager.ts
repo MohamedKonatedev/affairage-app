@@ -2,8 +2,10 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
 import { DeviceEventEmitter } from "react-native";
 
+import { clearAccountProfileCacheMemory } from "./account-profile-cache";
 import { clearArticlePreviewNavigationCache } from "./article-navigation-preview";
 import { hydrateContentCachesForLocale } from "./content-hydration";
+import { clearEnContinuCacheMemory } from "./encontinu-cache";
 import { clearHomeOnboardingHandoffMemory } from "./home-feed-cache";
 import { clearHistoryDisplayCacheMemory } from "./history-display-cache";
 import { clearListCacheMemory } from "./list-cache";
@@ -112,6 +114,8 @@ function clearVolatileContentCaches(): void {
   clearMostReadListCacheMemory();
   clearHomeOnboardingHandoffMemory();
   clearHistoryDisplayCacheMemory();
+  clearEnContinuCacheMemory();
+  clearAccountProfileCacheMemory();
 }
 
 async function removeContentStorageEntries(): Promise<void> {

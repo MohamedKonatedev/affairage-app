@@ -15,25 +15,28 @@ export const Colors = {
     brandOrange: "#ff6907",
     brandGreen: "#008f36",
 
-    primary: "#000000",
-    secondary: "#54595F",
-    text: "#171717",
+    /** Texte : bleu-noir, pas noir pur. */
+    primary: "#111827",
+    secondary: "#4b5563",
+    text: "#111827",
     background: "#f1f2f4",
     card: "#ffffff",
     border: "#d7d8db",
     tint: tintColorLight,
 
-    tabIconDefault: "#3a3d42",
-    tabIconSelected: "#ff6907",
+    /** Tab bar (jour) : inactif lisible sur verre, actif orange clair et net. */
+    tabIconDefault: "#1e2937",
+    tabIconSelected: "#ff7a1a",
     icon: "#687076",
   },
   dark: {
     brandOrange: "#ff6907",
     brandGreen: "#4ade80",
 
-    primary: "#f5f7ff",
+    /** Texte : blanc cassé, pas blanc pur. */
+    primary: "#E8EDF2",
     secondary: "#b6c2d9",
-    text: "#e8eef9",
+    text: "#E8EDF2",
     background: "#040a0e",
     card: "#0f161c",
     border: "#1e2a32",
