@@ -17,6 +17,7 @@ import ScreenShell from "../components/ScreenShell";
 import { Typography } from "../constants/theme";
 import { useLocale } from "../context/LocaleContext";
 import { useThemeMode } from "../context/ThemeContext";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import {
   formatDateTime,
@@ -51,13 +52,14 @@ export default function SearchScreen() {
     setLoading(true);
     try {
       const data = await searchPostsAcrossSources(q, 12);
+      await ensureCategoryLabelCacheForPosts(data, locale);
       setResults(data);
     } catch {
       setResults([]);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

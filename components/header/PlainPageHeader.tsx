@@ -3,8 +3,11 @@ import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Typography } from "@/constants/theme";
 import { useThemeMode } from "@/context/ThemeContext";
+
+/** Aligné sur `constants/typography.ts` (littéraux ici = évite crash si import cycle Metro). */
+const FF_CATEGORY = "Montserrat_900Black";
+const FF_EXCERPT = "Manrope_400Regular";
 
 type Props = {
   title: string;
@@ -75,13 +78,13 @@ const styles = StyleSheet.create({
     marginLeft: 0,
   },
   title: {
-    fontFamily: Typography.titleCategory,
+    fontFamily: FF_CATEGORY,
     fontSize: 22,
     lineHeight: 28,
   },
   subtitle: {
     marginTop: 10,
-    fontFamily: Typography.textExcerpt,
+    fontFamily: FF_EXCERPT,
     fontSize: 14,
     lineHeight: 20,
   },

@@ -111,12 +111,12 @@ function SwipeDeckCard({
             <Text style={[homeStyles.editorCardTitle, { color: "#fff" }]} numberOfLines={3}>
               {getPlainTitle(post)}
             </Text>
-            <View style={homeStyles.editorOverlayMetaRow}>
-              <Text style={homeStyles.editorOverlayMetaText} numberOfLines={1}>
-                {fmtDate(post.date)}
-              </Text>
-              <Text style={homeStyles.editorOverlayMetaText} numberOfLines={1}>
+            <View style={homeStyles.editorOverlayMetaCol}>
+              <Text style={homeStyles.editorOverlayMetaCategory} numberOfLines={1}>
                 {categoryLabelFor(post).toUpperCase()}
+              </Text>
+              <Text style={homeStyles.editorOverlayMetaTime} numberOfLines={1}>
+                {fmtDate(post.date)}
               </Text>
             </View>
           </View>
@@ -137,7 +137,12 @@ export default function EditorSelectionDeck({
   fmtDate,
 }) {
   const { isDark } = useThemeMode();
-  const [queue, setQueue] = useState([]);
+  const [queue, setQueue] = useState(() => {
+    const inFeed = Array.isArray(posts) ? posts.filter((p) => !!p?.id) : [];
+    if (!inFeed.length) return [];
+    const next = inFeed.filter((p) => !isFavorite("affairage", Number(p.id)));
+    return next.length ? next : inFeed;
+  });
   const [reloading, setReloading] = useState(false);
   const hydratedOnce = useRef(false);
 
@@ -165,12 +170,13 @@ export default function EditorSelectionDeck({
 
   const hydrate = useCallback(async () => {
     const st = await loadEditorSelectionState();
-    // Nettoyage compat : ancien comportement persistait aussi les cartes "refusées".
     if (st.consumedPostIds.length > 0) {
       await saveEditorSelectionState({ dateKey: st.dateKey, consumedPostIds: [] });
     }
     const next = await getQueueFromSources(true);
-    setQueue(next);
+    if (next.length) {
+      setQueue(next);
+    }
   }, [getQueueFromSources]);
 
   useEffect(() => {
@@ -178,6 +184,17 @@ export default function EditorSelectionDeck({
     hydratedOnce.current = true;
     void hydrate();
   }, [hydrate]);
+
+  // Si le parent reçoit `posts` après le 1er rendu, afficher la file tout de suite.
+  useEffect(() => {
+    const inFeed = Array.isArray(posts) ? posts.filter((p) => !!p?.id) : [];
+    if (!inFeed.length) return;
+    setQueue((q) => {
+      if (q.length > 0) return q;
+      const n = inFeed.filter((p) => !isFavorite("affairage", Number(p.id)));
+      return n.length ? n : inFeed;
+    });
+  }, [posts, isFavorite]);
 
   const advanceAfterSwipe = useCallback(
     async (direction /* 'keep' | 'skip' */, post) => {

@@ -91,7 +91,6 @@ export default function RootLayout() {
                     <FavoritesProvider>
                       <NotificationBootstrapper />
                       <Stack
-                        initialRouteName="index"
                         screenOptions={{
                           headerShown: false,
                           contentStyle: { flex: 1, backgroundColor: shellBg },

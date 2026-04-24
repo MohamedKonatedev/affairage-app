@@ -5,6 +5,8 @@
 
 import { Platform } from "react-native";
 
+export { Typography } from "./typography";
+
 const tintColorLight = "#ff6907";
 const tintColorDark = "#fff";
 
@@ -21,7 +23,7 @@ export const Colors = {
     border: "#d7d8db",
     tint: tintColorLight,
 
-    tabIconDefault: "#54595F",
+    tabIconDefault: "#3a3d42",
     tabIconSelected: "#ff6907",
     icon: "#687076",
   },
@@ -37,18 +39,11 @@ export const Colors = {
     border: "#1e2a32",
     tint: tintColorDark,
 
-    tabIconDefault: "#8a9bb0",
+    /** Onglets inactifs : assez clairs pour rester bien visibles sur le flou sombre. */
+    tabIconDefault: "#c8d4e0",
     tabIconSelected: "#ff6907",
     icon: "#a3b3cc",
   },
-} as const;
-
-export const Typography = {
-  titleMain: "RobotoCondensed_700Bold",
-  titleCategory: "Montserrat_900Black",
-  textBody: "SourceSerifPro_400Regular",
-  textExcerpt: "Manrope_400Regular",
-  accent: "RobotoCondensed_500Medium",
 } as const;
 
 export const Fonts = Platform.select({

@@ -25,6 +25,7 @@ import PlainPageHeader from "../../components/header/PlainPageHeader";
 import ScreenShell from "../../components/ScreenShell";
 import { CATEGORY_IDS, type MenuItemKey } from "../../constants/categories";
 import { Colors, Typography } from "../../constants/theme";
+import { ensureCategoryLabelCacheForPosts } from "../../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../../lib/localized-category";
 import { useFavorites } from "../../context/FavoritesContext";
 import { useLocale } from "../../context/LocaleContext";
@@ -89,6 +90,7 @@ export default function CategoriesScreen() {
   /** Premier chargement réseau terminé (pour vide vs squelette). */
   const [networkReady, setNetworkReady] = useState(false);
   const pageRef = useRef(1);
+  const [, setCategoryLabelBump] = useState(0);
 
   /** Hydratation synchrone depuis la RAM (instantané au changement de rubrique). */
   useLayoutEffect(() => {
@@ -115,6 +117,18 @@ export default function CategoriesScreen() {
   }, [page]);
 
   useEffect(() => {
+    if (!posts.length) return;
+    let cancelled = false;
+    void (async () => {
+      await ensureCategoryLabelCacheForPosts(posts, locale);
+      if (!cancelled) setCategoryLabelBump((n) => n + 1);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [posts, locale]);
+
+  useEffect(() => {
     if (!parentCategoryId) return;
     let cancelled = false;
 
@@ -125,6 +139,8 @@ export default function CategoriesScreen() {
       );
       if (cancelled) return;
       if (fromDisk?.posts?.length) {
+        await ensureCategoryLabelCacheForPosts(fromDisk.posts, locale);
+        if (cancelled) return;
         setPosts(fromDisk.posts);
         const p = Number(fromDisk.page) || 1;
         setPage(p);
@@ -141,6 +157,8 @@ export default function CategoriesScreen() {
         );
         if (cancelled) return;
         if (Array.isArray(data)) {
+          await ensureCategoryLabelCacheForPosts(data, locale);
+          if (cancelled) return;
           setPosts(data);
           setPage(1);
           pageRef.current = 1;
@@ -172,6 +190,7 @@ export default function CategoriesScreen() {
           PER_PAGE
         );
         if (Array.isArray(data)) {
+          await ensureCategoryLabelCacheForPosts(data, locale);
           setPosts(data);
           setPage(1);
           pageRef.current = 1;
@@ -206,6 +225,7 @@ export default function CategoriesScreen() {
           PER_PAGE
         );
         if (Array.isArray(data) && data.length) {
+          await ensureCategoryLabelCacheForPosts(data, locale);
           setPosts((prev) => {
             const merged = [...prev, ...data];
             void writeListCache(cacheScope(parentCategoryId), locale, {
@@ -246,10 +266,6 @@ export default function CategoriesScreen() {
 
   const featured = posts[0];
   const featuredImage = featured ? getImage(featured) : null;
-  const featuredFav = featured ? isFavorite("affairage", featured.id) : false;
-  const featuredCat = featured
-    ? getLocalizedCategoryLabel(featured, t as (key: string) => string)
-    : "";
   const listData = posts.length > 1 ? posts.slice(1) : [];
   const listEmpty =
     listData.length === 0 && posts.length === 0 && !networkReady ? (

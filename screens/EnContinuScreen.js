@@ -20,6 +20,7 @@ import { useFavorites } from "../context/FavoritesContext";
 import { useLocale } from "../context/LocaleContext";
 import { useThemeMode } from "../context/ThemeContext";
 import { tagPostWithSource, WP_SOURCES } from "../constants/sources";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import { pushArticleFromPost } from "../lib/open-article-from-post";
 import { AFFAIRAGE_CONTENT_CACHE_CLEARED } from "../lib/cache-manager";
@@ -76,6 +77,7 @@ export default function EnContinuScreen() {
   const load = useCallback(async (pageNum, { append, keepRefreshing = false } = { append: false }) => {
     try {
       const data = await fetchLatestMerged(pageNum);
+      await ensureCategoryLabelCacheForPosts(data, locale);
       if (append) {
         setPosts((prev) => {
           const keys = new Set(prev.map((p) => `${p._sourceId}-${p.id}`));

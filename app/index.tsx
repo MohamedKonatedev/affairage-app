@@ -1,5 +1,5 @@
-import { Redirect } from "expo-router";
-import React, { useEffect, useLayoutEffect, useState } from "react";
+import { useRouter } from "expo-router";
+import React, { useEffect, useRef } from "react";
 import { View } from "react-native";
 
 import { Colors } from "../constants/theme";
@@ -11,18 +11,25 @@ import { preloadWelcomeBackgroundAssets } from "../lib/preload-welcome-assets";
 import { readBestHomeCacheForColdStart, seedHomeMemoryForFirstPaint } from "../lib/home-feed-cache";
 import { readStoredAppLocale } from "../lib/read-stored-app-locale";
 
+/**
+ * Portail d’ouverture : bienvenue (cookies + slides) la 1ʳᵉ fois, puis onglets.
+ * `router.replace` plutôt que `<Redirect href>` : évite les cas où l’écran de bienvenue ne s’affichait pas.
+ */
 export default function EntryGateScreen() {
+  const router = useRouter();
   const { setAppTarget } = useEntryRoute();
-  const [targetRoute, setTargetRoute] = useState<"/welcome" | "/(tabs)" | null>(null);
-
-  useLayoutEffect(() => {
-    if (targetRoute) {
-      void hideAppSplashOnce();
-    }
-  }, [targetRoute]);
+  const navigatedRef = useRef(false);
 
   useEffect(() => {
     let mounted = true;
+
+    const navigateOnce = (path: "/welcome" | "/(tabs)", target: "welcome" | "tabs") => {
+      if (navigatedRef.current) return;
+      navigatedRef.current = true;
+      setAppTarget(target);
+      void hideAppSplashOnce();
+      router.replace(path);
+    };
 
     void (async () => {
       try {
@@ -30,46 +37,59 @@ export default function EntryGateScreen() {
         if (!mounted) return;
 
         if (!completed) {
-          setAppTarget("welcome");
-          setTargetRoute("/welcome");
           void preloadWelcomeBackgroundAssets();
           void (async () => {
             const locale = await readStoredAppLocale();
             if (!mounted) return;
             void hydrateContentCachesForLocale(locale);
           })();
+          navigateOnce("/welcome", "welcome");
           return;
         }
 
         setAppTarget("tabs");
-
         const locale = await readStoredAppLocale();
+        if (!mounted) return;
         const cache = await readBestHomeCacheForColdStart(locale);
         if (cache?.featured) {
           seedHomeMemoryForFirstPaint(locale, cache);
         }
         void preloadWelcomeBackgroundAssets();
         void hydrateContentCachesForLocale(locale);
-
         if (!mounted) return;
-        setTargetRoute("/(tabs)");
+        navigateOnce("/(tabs)", "tabs");
       } catch {
         if (!mounted) return;
-        setAppTarget("tabs");
-        setTargetRoute("/(tabs)");
+        try {
+          const done = await hasCompletedOnboarding();
+          if (!mounted) return;
+          if (done) {
+            setAppTarget("tabs");
+            const loc = await readStoredAppLocale();
+            const c = await readBestHomeCacheForColdStart(loc);
+            if (c?.featured) seedHomeMemoryForFirstPaint(loc, c);
+            void preloadWelcomeBackgroundAssets();
+            void hydrateContentCachesForLocale(loc);
+            navigateOnce("/(tabs)", "tabs");
+            return;
+          }
+        } catch {
+          /* rebasculer accueil si état illisible */
+        }
+        void preloadWelcomeBackgroundAssets();
+        void (async () => {
+          const loc = await readStoredAppLocale();
+          if (!mounted) return;
+          void hydrateContentCachesForLocale(loc);
+        })();
+        navigateOnce("/welcome", "welcome");
       }
     })();
 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [router, setAppTarget]);
 
-  if (!targetRoute) {
-    return (
-      <View style={{ flex: 1, backgroundColor: Colors.light.brandOrange }} />
-    );
-  }
-
-  return <Redirect href={targetRoute} />;
+  return <View style={{ flex: 1, backgroundColor: Colors.light.brandOrange }} />;
 }

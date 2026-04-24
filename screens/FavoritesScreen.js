@@ -21,6 +21,7 @@ import { useThemeMode } from "../context/ThemeContext";
 import {
   useFavorites,
 } from "../context/FavoritesContext";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import { peekListCacheMemory, writeListCache } from "../lib/list-cache";
 import {
@@ -78,6 +79,7 @@ export default function FavoritesScreen() {
     }
     try {
       const flat = await fetchFavoritePosts(favoriteKeys);
+      await ensureCategoryLabelCacheForPosts(flat, locale);
       setPosts(flat);
       void writeListCache(scope, locale, flat);
     } catch {

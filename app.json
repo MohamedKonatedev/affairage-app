@@ -48,6 +48,13 @@
       ],
       "expo-font",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Affairage a besoin d’accéder à vos photos pour choisir une image de profil.",
+          "cameraPermission": "Affairage a besoin d’utiliser l’appareil photo pour votre photo de profil."
+        }
+      ],
+      [
         "expo-notifications",
         {
           "icon": "./assets/images/logo-affairage2.png",
@@ -56,7 +63,9 @@
           "mode": "production"
         }
       ],
-      "./plugins/with-xcode-object-version-for-cocoapods"
+      "./plugins/with-xcode-object-version-for-cocoapods",
+      "expo-secure-store",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -34,6 +34,7 @@ import { useAuth } from "../context/AuthContext";
 import { useLocale } from "../context/LocaleContext";
 import { useReaderText } from "../context/ReaderTextContext";
 import { useThemeMode } from "../context/ThemeContext";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import {
   cleanText,
@@ -191,6 +192,8 @@ export default function ArticleScreen() {
       }
       try {
         const data = await fetchArticleByIdForSource(site.id, String(postId), locale);
+        if (cancelled) return;
+        await ensureCategoryLabelCacheForPosts([data], locale);
         if (cancelled) return;
         setPost(data);
         setLoadError("");

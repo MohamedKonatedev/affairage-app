@@ -18,6 +18,7 @@ import { Typography } from "../constants/theme";
 import { useFavorites } from "../context/FavoritesContext";
 import { useLocale } from "../context/LocaleContext";
 import { useThemeMode } from "../context/ThemeContext";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import { peekListCacheMemory, writeListCache } from "../lib/list-cache";
 import { pushArticleFromPost } from "../lib/open-article-from-post";
@@ -62,6 +63,8 @@ export default function SectionScreen() {
         }
       })
     );
+    const flat = Object.values(next).reduce((a, k) => a.concat(k), []);
+    await ensureCategoryLabelCacheForPosts(flat, locale);
     setBySection(next);
     void writeListCache("section:all", locale, next);
     setLoading(false);

@@ -228,16 +228,65 @@ export async function fetchRelatedPosts(
   return Array.isArray(data) ? data : [];
 }
 
-export async function fetchPostsByIdsForSource(sourceId: string, ids: number[]) {
+export async function fetchPostsByIdsForSource(
+  sourceId: string,
+  ids: number[],
+  locale?: string
+) {
   const source = getWpSourceById(sourceId);
   const unique = [...new Set(ids)].slice(0, 40);
   if (!unique.length) return [];
-  const url = `${source.baseUrl}/wp-json/wp/v2/posts?include=${unique.join(",")}&_embed`;
+  const langQ = locale ? `&lang=${encodeURIComponent(locale)}` : "";
+  const url = `${source.baseUrl}/wp-json/wp/v2/posts?include=${unique.join(",")}&_embed${langQ}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`wp_include_${res.status}`);
   const data = (await res.json()) as any[];
   if (!Array.isArray(data)) return [];
   return data.map((p) => ({ ...p, _sourceId: source.id, _sourceName: source.brandName }));
+}
+
+/**
+ * Les réponses `affairage/v1/…` (plus lus, sélection) n’incluent pas `categories` / `_embedded` :
+ * on réhydrate en une requête `GET /wp/v2/posts?include=…&_embed` par source.
+ */
+export async function mergeListPostsWithWpById(
+  items: { id: number; _sourceId?: string; categories?: number[]; _embedded?: unknown }[] | null | undefined,
+  locale?: string
+): Promise<any[]> {
+  if (!Array.isArray(items) || !items.length) return items ?? [];
+
+  const bySource = new Map<string, number[]>();
+  for (const it of items) {
+    const id = Number(it.id);
+    if (!Number.isFinite(id) || id <= 0) continue;
+    if (Array.isArray(it.categories) && it.categories.length > 0) continue;
+    const sid = String(it._sourceId || "affairage");
+    if (!bySource.has(sid)) bySource.set(sid, []);
+    const acc = bySource.get(sid)!;
+    if (!acc.includes(id)) acc.push(id);
+  }
+
+  if (bySource.size === 0) return items;
+
+  const byId = new Map<number, any>();
+  for (const [sourceId, idList] of bySource) {
+    try {
+      const full = await fetchPostsByIdsForSource(sourceId, idList, locale);
+      for (const p of full) {
+        if (p?.id != null) byId.set(Number(p.id), p);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!byId.size) return items;
+
+  return items.map((it) => {
+    const id = Number(it.id);
+    const f = byId.get(id);
+    if (!f) return it;
+    return { ...it, categories: f.categories, _embedded: f._embedded };
+  });
 }
 
 export async function searchPostsAcrossSources(query: string, perPage = 12) {

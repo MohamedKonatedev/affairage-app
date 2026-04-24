@@ -15,7 +15,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Typography } from "@/constants/theme";
+/* Noms = constants/typography.ts (littéraux = pas d’import au chargement). */
+const FF_MAIN = "RobotoCondensed_700Bold";
+const FF_EXCERPT = "Manrope_400Regular";
 
 const { width: WIN_W, height: WIN_H } = Dimensions.get("window");
 
@@ -178,7 +180,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     color: "rgba(255,255,255,0.65)",
     fontSize: 13,
-    fontFamily: Typography.textExcerpt,
+    fontFamily: FF_EXCERPT,
   },
 });
 
@@ -218,14 +220,14 @@ function createStyles(colors: Props["colors"]) {
       backgroundColor: "rgba(255,255,255,0.04)",
     },
     name: {
-      fontFamily: Typography.titleMain,
+      fontFamily: FF_MAIN,
       fontSize: 24,
       color: colors.primary,
       marginBottom: 5,
       textAlign: "center",
     },
     email: {
-      fontFamily: Typography.textExcerpt,
+      fontFamily: FF_EXCERPT,
       fontSize: 14,
       color: colors.secondary,
       textAlign: "center",

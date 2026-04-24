@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 import * as WebBrowser from "expo-web-browser";
 import React, { useMemo } from "react";
 import {
+  Alert,
   Linking,
   ScrollView,
   StyleSheet,
@@ -21,6 +22,7 @@ import { Typography } from "../constants/theme";
 import { useAuth } from "../context/AuthContext";
 import { useLocale } from "../context/LocaleContext";
 import { useThemeMode } from "../context/ThemeContext";
+import { clearOnboardingForWelcomeReplay } from "../lib/onboarding-flow";
 import { safeGetItem } from "../lib/safe-async-storage";
 import {
   getServerPreferences,
@@ -220,6 +222,41 @@ export default function SettingsScreen() {
       <View style={styles.card}>
         <Text style={styles.cardLabel}>Version</Text>
         <Text style={styles.cardValue}>{version}</Text>
+      </View>
+      <View style={styles.cardColumn}>
+        <TouchableOpacity
+          style={styles.linkRow}
+          onPress={() =>
+            Alert.alert(
+              "Bienvenue et cookies",
+              "Revoyez l’écran d’accueil (politique cookies, présentation) comme à la première ouverture.",
+              [
+                { text: "Annuler", style: "cancel" },
+                {
+                  text: "Continuer",
+                  onPress: () => {
+                    void (async () => {
+                      await clearOnboardingForWelcomeReplay();
+                      router.replace("/welcome");
+                    })();
+                  },
+                },
+              ]
+            )
+          }
+          activeOpacity={0.85}
+        >
+          <Text style={styles.linkLabel}>Bienvenue et politique cookies</Text>
+          <Ionicons name="chevron-forward" size={20} color={colors.secondary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.linkRow}
+          onPress={() => router.push("/cookies-settings")}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.linkLabel}>Paramètres détaillés des cookies</Text>
+          <Ionicons name="chevron-forward" size={20} color={colors.secondary} />
+        </TouchableOpacity>
       </View>
 
       <Text style={styles.section}>AFFAIRAGE.CI</Text>

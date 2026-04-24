@@ -24,6 +24,7 @@ import {
   readMostReadListCache,
   writeMostReadListCache,
 } from "../lib/most-read-list-cache";
+import { ensureCategoryLabelCacheForPosts } from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import { pushArticleFromPost } from "../lib/open-article-from-post";
 import {
@@ -48,19 +49,26 @@ export default function MostReadScreen() {
     const p = peekMostReadListCache(locale);
     return !Array.isArray(p) || p.length === 0;
   });
+  const [, setCategoryLabelBump] = useState(0);
 
   const load = useCallback(async () => {
     let showedFromCache = false;
     const cached = await readMostReadListCache(locale);
     if (Array.isArray(cached) && cached.length) {
-      setPosts(cached.slice(0, 10));
+      const slice = cached.slice(0, 10);
+      void ensureCategoryLabelCacheForPosts(slice, locale).then(() =>
+        setCategoryLabelBump((n) => n + 1)
+      );
+      setPosts(slice);
       setLoading(false);
       showedFromCache = true;
     }
     try {
       const fresh = await fetchMostReadPosts(10);
       if (Array.isArray(fresh) && fresh.length) {
-        setPosts(fresh.slice(0, 10));
+        const fr = fresh.slice(0, 10);
+        await ensureCategoryLabelCacheForPosts(fr, locale);
+        setPosts(fr);
         void writeMostReadListCache(locale, fresh);
       }
     } catch {
@@ -132,9 +140,7 @@ export default function MostReadScreen() {
                 <View style={[styles.thumb, { backgroundColor: colors.border }]} />
               )}
               <View style={styles.mid}>
-                <Text style={[styles.title, { color: colors.primary }]} numberOfLines={3}>
-                  {getPlainTitle(item)}
-                </Text>
+                <Text style={[styles.title, { color: colors.primary }]}>{getPlainTitle(item)}</Text>
                 <View style={styles.catRow}>
                   <View style={[styles.catDot, { backgroundColor: colors.brandOrange }]} />
                   <Text style={[styles.cat, { color: colors.primary }]}>

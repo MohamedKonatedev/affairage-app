@@ -6,6 +6,7 @@ import {
     Animated,
     DeviceEventEmitter,
     Dimensions,
+    FlatList,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -15,6 +16,8 @@ import {
 } from "react-native";
 import GlobalHeader from "../components/GlobalHeader";
 import StickyCategoryBar from "../components/header/StickyCategoryBar";
+import EditorSelectionDeck from "../components/home/EditorSelectionDeck";
+import PeopleZoomCarousel from "../components/home/PeopleZoomCarousel";
 import HomePromoCard from "../components/home/HomePromoCard";
 import ScreenShell from "../components/ScreenShell";
 import SkeletonBlock from "../components/SkeletonBlock";
@@ -30,6 +33,10 @@ import { useFavorites } from "../context/FavoritesContext";
 import { useGreetingLaunch } from "../context/GreetingLaunchContext";
 import { useLocale } from "../context/LocaleContext";
 import { useThemeMode } from "../context/ThemeContext";
+import {
+  collectPostsForCategoryLabelCache,
+  ensureCategoryLabelCacheForPosts,
+} from "../lib/category-id-name-cache";
 import { getLocalizedCategoryLabel } from "../lib/localized-category";
 import {
   peekHomeOnboardingHandoff,
@@ -62,6 +69,36 @@ import {
 import { AFFAIRAGE_CONTENT_CACHE_CLEARED } from "../lib/cache-manager";
 
 const { width } = Dimensions.get("window");
+/** Largeur cartes en carrousel horizontal (évite listes “premium” toutes en lignes). */
+const CAROUSEL_CARD_WIDTH = Math.min(288, width - 64);
+const CAROUSEL_SNAP = CAROUSEL_CARD_WIDTH + 14;
+
+/** Point rouge « direct » à côté de L’INFO EN CONTINU (réf. captures). */
+function ContinuLiveDot() {
+  const opacity = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.2, duration: 650, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 650, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [opacity]);
+  return (
+    <Animated.View
+      style={{
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: "#e50808",
+        marginRight: 5,
+        opacity,
+      }}
+    />
+  );
+}
 
 function HomeFeedSkeleton({ colors }) {
   const cardBg = colors.border;
@@ -203,6 +240,8 @@ export default function HomeScreen() {
   const { isFavorite, toggleFavorite } = useFavorites();
 
   const warmedCategoryPrefetchLocale = useRef(null);
+  const continuListRef = useRef(null);
+  const continuCarouselScrollX = useRef(0);
 
   /** Rubriques uniquement (À la une / En continu → onglets du bas). */
   const CATEGORY_TABS = useMemo(
@@ -217,6 +256,7 @@ export default function HomeScreen() {
   const fmtDate = (d) => formatDateTime(d, dateLocale);
 
   const styles = useMemo(() => createHomeStyles(colors), [colors]);
+  const [, setCategoryLabelBump] = useState(0);
 
   const handleCategoryChange = (item) => {
     router.push({
@@ -262,6 +302,19 @@ export default function HomeScreen() {
             cached.extraCarouselsData,
             cached.peoplePosts
           );
+          void (async () => {
+            const labelPosts = collectPostsForCategoryLabelCache({
+              featured: cached.featured,
+              continuousPosts: Array.isArray(cached.continuousPosts) ? cached.continuousPosts : [],
+              categorySectionsData: cached.categorySectionsData,
+              peoplePosts: Array.isArray(cached.peoplePosts) ? cached.peoplePosts : [],
+              extraCarouselsData: cached.extraCarouselsData,
+              editorDeckPosts: Array.isArray(cached.editorDeckPosts) ? cached.editorDeckPosts : [],
+              mostReadPosts: Array.isArray(cached.mostReadPosts) ? cached.mostReadPosts : [],
+            });
+            await ensureCategoryLabelCacheForPosts(labelPosts, locale);
+            setCategoryLabelBump((n) => n + 1);
+          })();
         }
       }
 
@@ -273,18 +326,13 @@ export default function HomeScreen() {
           fetchExtraCarouselSections(),
         ]);
         const f = homeFeed.featured;
-        setFeatured(f ?? null);
         const infoList = sliceContinuousFromHomePosts(homeFeed.posts, f);
-        setContinuousPosts(infoList);
-        setCategorySectionsData(sectionsResult);
-        setPeoplePosts(people);
-        setExtraCarouselsData(extraResult);
         let editorPosts = [];
         let topRead10 = [];
         try {
           const [editorResp, mostReadResp] = await Promise.all([
-            fetchEditorSelectionBackend(10),
-            fetchMostReadBackend("24h", 10),
+            fetchEditorSelectionBackend(10, locale),
+            fetchMostReadBackend("24h", 10, locale),
           ]);
           editorPosts = editorResp.items;
           topRead10 = mostReadResp;
@@ -300,6 +348,24 @@ export default function HomeScreen() {
           }
         }
         const topRead5 = Array.isArray(topRead10) ? topRead10.slice(0, 5) : [];
+        await ensureCategoryLabelCacheForPosts(
+          collectPostsForCategoryLabelCache({
+            homePosts: homeFeed.posts,
+            featured: f ?? null,
+            continuousPosts: infoList,
+            categorySectionsData: sectionsResult,
+            peoplePosts: people,
+            extraCarouselsData: extraResult,
+            editorDeckPosts: Array.isArray(editorPosts) ? editorPosts : [],
+            mostReadPosts: topRead5,
+          }),
+          locale
+        );
+        setFeatured(f ?? null);
+        setContinuousPosts(infoList);
+        setCategorySectionsData(sectionsResult);
+        setPeoplePosts(people);
+        setExtraCarouselsData(extraResult);
         setEditorDeckPosts(Array.isArray(editorPosts) ? editorPosts : []);
         setMostReadPosts(topRead5);
         seedCategoryListCachesFromHomeData(locale, sectionsResult, extraResult, people);
@@ -425,54 +491,6 @@ export default function HomeScreen() {
     );
   }
 
-  const renderEditorialRow = (post, keyPrefix = "row") => {
-    const img = getImage(post);
-    const cName = getLocalizedCategoryLabel(post, t);
-    const fav = isFavorite("affairage", post.id);
-    return (
-      <TouchableOpacity
-        key={`${keyPrefix}-${post.id}`}
-        style={styles.articleRow}
-        activeOpacity={0.85}
-        onPress={() => openArticle(post)}
-      >
-        {img ? (
-          <Image
-            source={{ uri: img }}
-            style={styles.articleRowImage}
-            contentFit="cover"
-            transition={0}
-            recyclingKey={`${keyPrefix}-${post.id}`}
-          />
-        ) : (
-          <View style={styles.articleRowImage} />
-        )}
-        <View style={styles.articleRowBody}>
-          <Text style={styles.articleRowTitle} numberOfLines={3}>
-            {getPlainTitle(post)}
-          </Text>
-          <Text style={styles.articleRowMeta} numberOfLines={1}>
-            {cName} • {fmtDate(post.date)}
-          </Text>
-        </View>
-        <TouchableOpacity
-          onPress={(e) => {
-            e.stopPropagation();
-            toggleFavorite("affairage", post.id);
-          }}
-          style={styles.articleRowFav}
-          hitSlop={10}
-        >
-          <Ionicons
-            name={fav ? "bookmark" : "bookmark-outline"}
-            size={18}
-            color={colors.brandOrange}
-          />
-        </TouchableOpacity>
-      </TouchableOpacity>
-    );
-  };
-
   const renderSectionHeader = (title, onPressArchive) => (
     <View style={styles.categoryHeaderRow}>
       <View style={styles.categoryTitleLeft}>
@@ -489,11 +507,50 @@ export default function HomeScreen() {
     </View>
   );
 
-  // --------- bloc catégorie générique ---------
+  /** Même logique que les captures : titre + rubrique orange + date + favori. */
+  const renderCarouselArticleMeta = (post) => {
+    const fav = isFavorite("affairage", post.id);
+    return (
+      <View style={styles.carouselMetaRow}>
+        <View style={styles.carouselMetaLeft}>
+          <Text style={styles.carouselMetaCategory} numberOfLines={1}>
+            {getLocalizedCategoryLabel(post, t)}
+          </Text>
+          <Text style={styles.carouselMetaTime} numberOfLines={1}>
+            {fmtDate(post.date)}
+          </Text>
+        </View>
+        <TouchableOpacity
+          onPress={(e) => {
+            e.stopPropagation();
+            toggleFavorite("affairage", post.id);
+          }}
+          style={styles.carouselFavHit}
+          hitSlop={10}
+        >
+          <Ionicons
+            name={fav ? "bookmark" : "bookmark-outline"}
+            size={18}
+            color={colors.brandOrange}
+          />
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  const scrollContinuStep = () => CAROUSEL_CARD_WIDTH + 14;
+  const scrollContinuBy = (dir) => {
+    const list = continuListRef.current;
+    if (!list) return;
+    const next = Math.max(0, continuCarouselScrollX.current + dir * scrollContinuStep());
+    list.scrollToOffset({ offset: next, animated: true });
+  };
+
+  // --------- bloc catégorie : une à la une + carrousel horizontal ---------
   const renderCategorySection = (section) => {
     const data = categorySectionsData[section.key];
     if (!data || !data.featured) return null;
-    const posts = [data.featured, ...(data.grid || [])];
+    const grid = Array.isArray(data.grid) ? data.grid : [];
     return (
       <View key={section.key} style={styles.blockWrapper}>
         <View style={styles.sectionRule} />
@@ -501,28 +558,79 @@ export default function HomeScreen() {
           prefetchCategoryById(locale, section.id);
           openArchive(section.id, section.title);
         })}
-        <View style={styles.sectionList}>
-          {posts.map((post) => renderEditorialRow(post, section.key))}
-        </View>
+        <TouchableOpacity activeOpacity={0.9} onPress={() => openArticle(data.featured)}>
+          <View style={styles.categoryFeaturedCard}>
+            {getImage(data.featured) ? (
+              <Image
+                source={{ uri: getImage(data.featured) }}
+                placeholder={logoAffairage}
+                style={styles.categoryFeaturedImage}
+                contentFit="cover"
+                transition={0}
+              />
+            ) : null}
+            <Text style={styles.categoryFeaturedTitle} numberOfLines={3}>
+              {getPlainTitle(data.featured)}
+            </Text>
+            {renderCarouselArticleMeta(data.featured)}
+          </View>
+        </TouchableOpacity>
+        {grid.length > 0 ? (
+          <View style={styles.categoryGrid2Col}>
+            {grid.slice(0, 6).map((item) => (
+              <TouchableOpacity
+                key={`${section.key}-grid-${item.id}`}
+                style={styles.categoryGrid2Cell}
+                activeOpacity={0.9}
+                onPress={() => openArticle(item)}
+              >
+                {getImage(item) ? (
+                  <Image
+                    source={{ uri: getImage(item) }}
+                    placeholder={logoAffairage}
+                    style={styles.categoryGridImage2}
+                    contentFit="cover"
+                    transition={0}
+                  />
+                ) : (
+                  <View style={[styles.categoryGridImage2, { backgroundColor: colors.border }]} />
+                )}
+                <Text style={styles.categoryGridTitle} numberOfLines={3}>
+                  {getPlainTitle(item)}
+                </Text>
+                {renderCarouselArticleMeta(item)}
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
       </View>
     );
   };
 
-  // --------- PEOPLE ---------
+  // --------- PEOPLE : carrousel horizontal ---------
   const renderPeopleSection = () => {
     if (!peoplePosts.length) return null;
     return (
       <View style={styles.blockWrapper}>
         <View style={styles.sectionRule} />
         {renderSectionHeader("PEOPLE", () => openArchive(PEOPLE_CATEGORY_ID, "PEOPLE"))}
-        <View style={styles.sectionList}>
-          {peoplePosts.map((post) => renderEditorialRow(post, "people"))}
-        </View>
+        <PeopleZoomCarousel
+          data={peoplePosts}
+          cardWidth={CAROUSEL_CARD_WIDTH}
+          leftPad={8}
+          getImage={getImage}
+          getPlainTitle={getPlainTitle}
+          renderMeta={renderCarouselArticleMeta}
+          onOpenArticle={openArticle}
+          colors={colors}
+          styles={styles}
+          logoAffairage={logoAffairage}
+        />
       </View>
     );
   };
 
-  // --------- EXTRA CAROUSELS ---------
+  // --------- EXTRA (interview / events / musique) : carrousels horizontaux ---------
   const renderExtraCarouselSection = (section) => {
     const posts = extraCarouselsData[section.key];
     if (!posts || !posts.length) return null;
@@ -530,9 +638,41 @@ export default function HomeScreen() {
       <View key={section.key} style={styles.blockWrapper}>
         <View style={styles.sectionRule} />
         {renderSectionHeader(section.title, () => openArchive(section.id, section.title))}
-        <View style={styles.sectionList}>
-          {posts.map((post) => renderEditorialRow(post, section.key))}
-        </View>
+        <FlatList
+          horizontal
+          data={posts}
+          keyExtractor={(item) => `extra-${section.key}-${item.id}`}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingVertical: 8, paddingRight: 12 }}
+          ItemSeparatorComponent={() => <View style={{ width: 14 }} />}
+          decelerationRate="fast"
+          snapToInterval={CAROUSEL_SNAP}
+          snapToAlignment="start"
+          disableIntervalMomentum
+          renderItem={({ item }) => (
+            <TouchableOpacity
+              style={[styles.extraCarouselCard, { width: CAROUSEL_CARD_WIDTH }]}
+              activeOpacity={0.9}
+              onPress={() => openArticle(item)}
+            >
+              {getImage(item) ? (
+                <Image
+                  source={{ uri: getImage(item) }}
+                  placeholder={logoAffairage}
+                  style={styles.extraCarouselImage}
+                  contentFit="cover"
+                  transition={0}
+                />
+              ) : (
+                <View style={[styles.extraCarouselImage, { backgroundColor: colors.border }]} />
+              )}
+              <Text style={styles.extraCarouselTitle} numberOfLines={3}>
+                {getPlainTitle(item)}
+              </Text>
+              {renderCarouselArticleMeta(item)}
+            </TouchableOpacity>
+          )}
+        />
       </View>
     );
   };
@@ -622,30 +762,114 @@ export default function HomeScreen() {
 
             <View style={styles.sectionRule} />
 
-            {/* L’INFO EN CONTINU */}
+            {/* L’INFO EN CONTINU — carrousel + point live + flèches (ref. captures) */}
             {continuousPosts.length > 0 && (
-              <View style={styles.blockWrapper}>
-                {renderSectionHeader("L’INFO EN CONTINU", () => router.push("/encontinu"))}
-                <View style={styles.sectionList}>
-                  {continuousPosts.map((post) => renderEditorialRow(post, "continu"))}
+              <View style={[styles.blockWrapper, styles.carouselSection]}>
+                <View style={styles.categoryHeaderRow}>
+                  <View style={styles.categoryTitleLeft}>
+                    <View style={styles.infoTitleRow}>
+                      <ContinuLiveDot />
+                      <Text style={styles.categoryTitle}>L’INFO EN CONTINU</Text>
+                    </View>
+                  </View>
+                  <TouchableOpacity
+                    onPress={() => router.push("/encontinu")}
+                    activeOpacity={0.75}
+                    style={styles.categoryArrowBtn}
+                  >
+                    <Ionicons name="chevron-forward" size={18} color={colors.secondary} />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.carouselWrapper}>
+                  <FlatList
+                    ref={continuListRef}
+                    horizontal
+                    data={continuousPosts}
+                    keyExtractor={(item) => `continu-${item.id}`}
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={{ paddingRight: 12 }}
+                    ItemSeparatorComponent={() => <View style={{ width: 14 }} />}
+                    onScroll={(e) => {
+                      continuCarouselScrollX.current = e.nativeEvent.contentOffset.x;
+                    }}
+                    scrollEventThrottle={16}
+                    decelerationRate="fast"
+                    snapToInterval={CAROUSEL_SNAP}
+                    snapToAlignment="start"
+                    disableIntervalMomentum
+                    renderItem={({ item }) => (
+                      <TouchableOpacity
+                        style={[styles.carouselCard, { width: CAROUSEL_CARD_WIDTH, marginRight: 0 }]}
+                        activeOpacity={0.9}
+                        onPress={() => openArticle(item)}
+                      >
+                        {getImage(item) ? (
+                          <Image
+                            source={{ uri: getImage(item) }}
+                            placeholder={logoAffairage}
+                            style={styles.carouselImage}
+                            contentFit="cover"
+                            transition={0}
+                            recyclingKey={`continu-${item.id}`}
+                          />
+                        ) : (
+                          <View style={styles.carouselImage} />
+                        )}
+                        <View style={styles.carouselContent}>
+                          <Text style={styles.carouselTitle} numberOfLines={3}>
+                            {getPlainTitle(item)}
+                          </Text>
+                          {renderCarouselArticleMeta(item)}
+                        </View>
+                      </TouchableOpacity>
+                    )}
+                  />
+                  <TouchableOpacity
+                    style={styles.arrowOverlayLeft}
+                    onPress={() => scrollContinuBy(-1)}
+                    activeOpacity={0.85}
+                    hitSlop={8}
+                    accessibilityLabel="Défiler vers la gauche"
+                  >
+                    <Ionicons name="chevron-back" size={18} color={colors.primary} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.arrowOverlayRight}
+                    onPress={() => scrollContinuBy(1)}
+                    activeOpacity={0.85}
+                    hitSlop={8}
+                    accessibilityLabel="Défiler vers la droite"
+                  >
+                    <Ionicons name="chevron-forward" size={18} color={colors.primary} />
+                  </TouchableOpacity>
                 </View>
               </View>
             )}
 
-            {continuousPosts.length > 0 ? <View style={styles.sectionRule} /> : null}
+            {continuousPosts.length > 0 && editorDeckPosts.length === 0 ? <View style={styles.sectionRule} /> : null}
 
             {editorDeckPosts.length > 0 ? (
-              <View style={styles.blockWrapper}>
-                <View style={styles.sectionRule} />
-                {renderSectionHeader("LA SÉLECTION DE LA RÉDACTION", () => router.push("/most-read"))}
-                <View style={styles.sectionList}>
-                  {editorDeckPosts.map((post) => renderEditorialRow(post, "editor"))}
-                </View>
-              </View>
+              <Fragment>
+                <EditorSelectionDeck
+                  posts={editorDeckPosts}
+                  colors={colors}
+                  styles={styles}
+                  onOpenArticle={openArticle}
+                  isFavorite={isFavorite}
+                  toggleFavorite={toggleFavorite}
+                  categoryLabelFor={(p) => getLocalizedCategoryLabel(p, t)}
+                  fmtDate={fmtDate}
+                />
+              </Fragment>
             ) : null}
 
             {mostReadPosts.length > 0 ? (
-              <View style={styles.blockWrapper}>
+              <View
+                style={[
+                  styles.blockWrapper,
+                  editorDeckPosts.length > 0 ? styles.mostReadSpacerFromEditor : null,
+                ]}
+              >
                 <TouchableOpacity
                   style={styles.mostReadHeaderRow}
                   activeOpacity={0.85}
@@ -659,21 +883,27 @@ export default function HomeScreen() {
                 </TouchableOpacity>
                 {mostReadPosts.map((item, index) => {
                   const fav = isFavorite("affairage", item.id);
+                  const isLast = index === mostReadPosts.length - 1;
                   return (
                     <TouchableOpacity
                       key={item.id}
-                      style={[styles.mostReadRow, { borderBottomColor: colors.border }]}
+                      style={[
+                        styles.mostReadRow,
+                        !isLast
+                          ? { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }
+                          : { borderBottomWidth: 0 },
+                      ]}
                       onPress={() => openArticle(item)}
                       activeOpacity={0.88}
                     >
                       <Text style={[styles.mostReadRank, { color: colors.secondary }]}>{index + 1}</Text>
                       <View style={styles.mostReadMid}>
-                        <Text style={[styles.mostReadTitle, { color: colors.primary }]} numberOfLines={3}>
+                        <Text style={[styles.mostReadTitle, { color: colors.primary }]}>
                           {getPlainTitle(item)}
                         </Text>
                         <View style={styles.mostReadCatRow}>
                           <View style={[styles.categorySquare, styles.mostReadCatSquare]} />
-                          <Text style={[styles.mostReadCat, { color: colors.primary }]} numberOfLines={1}>
+                          <Text style={[styles.mostReadCat, { color: colors.brandOrange }]} numberOfLines={1}>
                             {getLocalizedCategoryLabel(item, t).toUpperCase()}
                           </Text>
                         </View>
@@ -742,10 +972,15 @@ function createHomeStyles(colors) {
   contentWrapper: {
     paddingHorizontal: 16,
     paddingTop: 0,
-    paddingBottom: 36,
+    /** Espace sous le dernier bloc (ex. MUSIQUE) pour ne pas passer sous la tab bar. */
+    paddingBottom: 112,
   },
   blockWrapper: {
     marginBottom: 0,
+  },
+  /** Espace entre le deck « sélection de la rédaction » et « les plus lus ». */
+  mostReadSpacerFromEditor: {
+    marginTop: 14,
   },
   center: {
     flex: 1,
@@ -782,10 +1017,12 @@ function createHomeStyles(colors) {
     paddingHorizontal: 16,
   },
   metaCategory: {
-    fontFamily: Typography.textExcerpt,
+    fontFamily: Typography.titleMain,
     fontSize: 13,
-    color: colors.secondary,
+    fontWeight: "800",
+    color: colors.brandOrange,
     textTransform: "uppercase",
+    letterSpacing: 0.4,
   },
   metaTime: {
     fontFamily: Typography.textExcerpt,
@@ -804,7 +1041,7 @@ function createHomeStyles(colors) {
     height: StyleSheet.hairlineWidth,
     backgroundColor: colors.border,
     opacity: 1,
-    marginVertical: 28,
+    marginVertical: 24,
   },
   topContentDivider: {
     height: StyleSheet.hairlineWidth,
@@ -822,13 +1059,6 @@ function createHomeStyles(colors) {
   infoTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-  },
-  liveDot: {
-    width: 15,
-    height: 15,
-    borderRadius: 15,
-    backgroundColor: "#ff0000",
   },
   carouselTitleSection: {
     fontFamily: Typography.titleCategory,
@@ -876,19 +1106,48 @@ function createHomeStyles(colors) {
     width: "100%",
     aspectRatio: IMAGE_RATIO,
     borderRadius: 12,
-    marginBottom: 12,
+    marginBottom: 8,
     backgroundColor: colors.border,
   },
   carouselContent: {
-    paddingVertical: 8,
+    paddingTop: 2,
   },
   carouselTitle: {
     fontFamily: Typography.titleMain,
     fontSize: 16,
     lineHeight: 22,
     color: colors.primary,
-    marginBottom: 8,
+    marginBottom: 4,
     flexShrink: 1,
+  },
+  carouselMetaRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    marginTop: 2,
+  },
+  carouselMetaLeft: {
+    flex: 1,
+    marginRight: 6,
+  },
+  carouselMetaCategory: {
+    fontFamily: Typography.titleMain,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "800",
+    color: colors.brandOrange,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  carouselMetaTime: {
+    fontFamily: Typography.textExcerpt,
+    fontSize: 11,
+    lineHeight: 15,
+    color: colors.secondary,
+    marginTop: 3,
+  },
+  carouselFavHit: {
+    padding: 2,
   },
 
   // BLOCS CATÉGORIES
@@ -896,19 +1155,21 @@ function createHomeStyles(colors) {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: 10,
+    marginBottom: 16,
   },
   categoryTitleLeft: {
     flexDirection: "row",
     alignItems: "center",
   },
+  /** Pastille devant les titres de section (continu, PEOPLE, plus lus, etc.). */
   categorySquare: {
-    width: 8,
-    height: 8,
+    width: 11,
+    height: 11,
     borderRadius: 0,
-    backgroundColor: colors.secondary,
-    marginRight: 8,
+    backgroundColor: colors.brandOrange,
+    marginRight: 5,
   },
+  /** Taille unifiée pour tous les titres de blocs accueil. */
   categoryTitle: {
     fontFamily: Typography.titleCategory,
     fontSize: 20,
@@ -976,7 +1237,7 @@ function createHomeStyles(colors) {
     fontSize: 16,
     lineHeight: 26,
     color: colors.primary,
-    marginBottom: 8,
+    marginBottom: 4,
   },
   gridSeparator: {
     height: StyleSheet.hairlineWidth,
@@ -1005,7 +1266,26 @@ function createHomeStyles(colors) {
     fontSize: 16,
     lineHeight: 22,
     color: colors.primary,
+    marginBottom: 4,
+  },
+  /** Politique / Sport / Société : 6 articles en grille 2×3 (pas carrousel). */
+  categoryGrid2Col: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 22,
+    marginTop: 12,
     marginBottom: 8,
+  },
+  categoryGrid2Cell: {
+    width: (width - 32 - 12) / 2,
+  },
+  categoryGridImage2: {
+    width: "100%",
+    aspectRatio: IMAGE_RATIO,
+    borderRadius: 12,
+    marginBottom: 8,
+    backgroundColor: colors.border,
   },
 
   // PEOPLE
@@ -1013,19 +1293,29 @@ function createHomeStyles(colors) {
     width: "100%",
     borderRadius: 16,
   },
-  peopleImage: {
+  /** Masque + léger zoom type « portrait » (ref. captures). */
+  peopleImageClip: {
     width: "100%",
     aspectRatio: PEOPLE_IMAGE_RATIO,
     borderRadius: 16,
+    overflow: "hidden",
     backgroundColor: colors.border,
     marginBottom: 12,
+  },
+  /** Image sans zoom interne : le scale vient du carrousel PEOPLE (carte entière). */
+  peopleImageInner: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   peopleTitle: {
     fontFamily: Typography.titleMain,
     fontSize: 16,
     lineHeight: 24,
     color: colors.primary,
-    marginBottom: 8,
+    marginBottom: 6,
   },
 
   // EXTRA CAROUSELS
@@ -1045,7 +1335,7 @@ function createHomeStyles(colors) {
     fontSize: 16,
     lineHeight: 24,
     color: colors.primary,
-    marginBottom: 8,
+    marginBottom: 4,
   },
 
   // VUE EN CONTINU (liste verticale)
@@ -1080,50 +1370,53 @@ function createHomeStyles(colors) {
   editorSection: {
     marginHorizontal: -12,
     marginBottom: 0,
-    marginTop: 0,
+    /** Espace au-dessus du bloc (sous le carrousel continu ou l’à la une). */
+    marginTop: 16,
   },
   /** Conteneur vert/teal transparent (titre + deck), type France 24. */
   editorSelectionBlock: {
     marginHorizontal: 0,
     marginBottom: 12,
+    marginTop: 0,
     paddingHorizontal: 12,
-    paddingTop: 14,
+    /** Marge interne du fond vert : même espace haut / bas. */
+    paddingTop: 20,
     paddingBottom: 20,
     borderRadius: 0,
     overflow: "hidden",
-    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopWidth: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     backgroundColor: colors.card,
   },
   editorDeckShell: {
     borderRadius: 0,
-    paddingVertical: 8,
+    paddingVertical: 6,
     paddingHorizontal: 0,
   },
   editorHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     marginBottom: 14,
-    gap: 8,
+    gap: 4,
   },
   editorSectionTitle: {
     fontFamily: Typography.titleCategory,
-    fontSize: 19,
+    fontSize: 20,
     lineHeight: 24,
     color: colors.primary,
     textTransform: "uppercase",
     flex: 1,
   },
+  /** Hauteur = carte uniquement (plus de `minHeight` type écran = vide vert énorme sous la carte). */
   editorDeckWrap: {
-    minHeight: width - 8,
     marginTop: 0,
     position: "relative",
     alignSelf: "center",
     width: "100%",
     maxWidth: width - 24,
     alignItems: "center",
-    paddingBottom: 10,
+    paddingBottom: 0,
   },
   /** Silhouettes empilées : carré (même largeur que hauteur). */
   editorCardBack: {
@@ -1169,18 +1462,26 @@ function createHomeStyles(colors) {
     fontSize: 21,
     lineHeight: 27,
   },
-  editorOverlayMetaRow: {
-    marginTop: 8,
-    flexDirection: "row",
-    gap: 10,
-    alignItems: "center",
+  editorOverlayMetaCol: {
+    marginTop: 10,
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: 4,
   },
-  editorOverlayMetaText: {
-    fontFamily: Typography.accent,
-    fontSize: 10,
+  editorOverlayMetaCategory: {
+    fontFamily: Typography.titleMain,
+    fontSize: 12,
+    lineHeight: 16,
+    fontWeight: "800",
     textTransform: "uppercase",
-    color: "#d7e1f0",
-    opacity: 0.95,
+    letterSpacing: 0.5,
+    color: "#ffffff",
+  },
+  editorOverlayMetaTime: {
+    fontFamily: Typography.textExcerpt,
+    fontSize: 12,
+    lineHeight: 16,
+    color: "rgba(255, 255, 255, 0.88)",
   },
   swipeBadge: {
     position: "absolute",
@@ -1248,34 +1549,37 @@ function createHomeStyles(colors) {
   mostReadHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 10,
-    gap: 8,
+    marginBottom: 12,
+    marginTop: 4,
+    gap: 4,
   },
   mostReadHeaderTitle: {
     fontFamily: Typography.titleCategory,
-    fontSize: 18,
+    fontSize: 20,
+    lineHeight: 24,
     flex: 1,
     textTransform: "uppercase",
   },
   mostReadRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    paddingVertical: 10,
     position: "relative",
   },
   mostReadRank: {
-    fontFamily: Typography.accent,
-    fontSize: 14,
-    lineHeight: 20,
-    width: 24,
+    fontFamily: Typography.titleCategory,
+    fontSize: 58,
+    lineHeight: 60,
+    width: 64,
     textAlign: "center",
-    opacity: 0.55,
-    marginRight: 8,
-    marginTop: 2,
+    alignSelf: "center",
+    opacity: 0.32,
+    marginRight: 10,
+    letterSpacing: -2,
   },
   mostReadMid: {
     flex: 1,
+    minWidth: 0,
     paddingRight: 8,
   },
   mostReadTitle: {
@@ -1287,17 +1591,18 @@ function createHomeStyles(colors) {
     flexDirection: "row",
     alignItems: "center",
     marginTop: 6,
-    gap: 6,
+    gap: 3,
   },
   mostReadCatSquare: {
-    width: 8,
-    height: 8,
+    width: 10,
+    height: 10,
     marginRight: 0,
   },
   mostReadCat: {
-    fontFamily: Typography.accent,
+    fontFamily: Typography.titleMain,
     fontSize: 11,
-    letterSpacing: 0.4,
+    fontWeight: "800",
+    letterSpacing: 0.35,
   },
   mostReadFav: {
     padding: 4,

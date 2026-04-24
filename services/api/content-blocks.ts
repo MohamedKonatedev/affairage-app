@@ -1,5 +1,6 @@
 import { getWpSourceById } from "@/constants/sources";
 
+import { mergeListPostsWithWpById } from "./posts";
 import { buildWpUrl, wpGetJson } from "./wp-client";
 
 type BackendArticle = {
@@ -53,20 +54,29 @@ function toWpLikePost(item: BackendListItem): any | null {
   };
 }
 
-export async function fetchMostReadBackend(period: "24h" | "7d" = "24h", limit = 10): Promise<any[]> {
+export async function fetchMostReadBackend(
+  period: "24h" | "7d" = "24h",
+  limit = 10,
+  locale?: string
+): Promise<any[]> {
   const data = await wpGetJson<MostReadResponse>("/wp-json/affairage/v1/content/most-read", {
     period,
     limit,
   });
   const items = Array.isArray(data?.items) ? data.items : [];
-  return items.map(toWpLikePost).filter(Boolean);
+  const light = items.map(toWpLikePost).filter(Boolean);
+  return mergeListPostsWithWpById(light, locale);
 }
 
-export async function fetchEditorSelectionBackend(limit = 10): Promise<{ items: any[]; fallback: boolean }> {
+export async function fetchEditorSelectionBackend(
+  limit = 10,
+  locale?: string
+): Promise<{ items: any[]; fallback: boolean }> {
   const data = await wpGetJson<EditorSelectionResponse>("/wp-json/affairage/v1/content/editor-selection", {
     limit,
   });
-  const items = (Array.isArray(data?.items) ? data.items : []).map(toWpLikePost).filter(Boolean);
+  const light = (Array.isArray(data?.items) ? data.items : []).map(toWpLikePost).filter(Boolean);
+  const items = await mergeListPostsWithWpById(light, locale);
   return { items, fallback: Boolean(data?.fallback) };
 }
 

@@ -6,18 +6,39 @@ import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { IconSymbol } from "@/components/ui/icon-symbol";
-import { Colors, Typography } from "@/constants/theme";
 import { useThemeMode } from "@/context/ThemeContext";
+
+/** Même police que `Typography.accent` — littéral pour éviter `undefined` au chargement du module. */
+const FF_TAB_LABEL = "RobotoCondensed_500Medium";
+
+const TAB_BAR_RADIUS = 30;
 
 function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { colors, isDark } = useThemeMode();
-  const tabBarBottom = Math.max(0, insets.bottom - 14);
+  const tabBarBottom = Math.max(0, insets.bottom - 12);
 
   return (
     <View pointerEvents="box-none" style={[styles.host, { bottom: tabBarBottom }]}>
-      <BlurView intensity={isDark ? 28 : 42} tint={isDark ? "dark" : "light"} style={styles.shell}>
-        <View style={[styles.border, { borderColor: colors.border }]} />
+      <BlurView
+        intensity={isDark ? 40 : 48}
+        tint={isDark ? "dark" : "light"}
+        style={[
+          styles.shell,
+          { borderRadius: TAB_BAR_RADIUS },
+          Platform.OS === "android" && isDark
+            ? { backgroundColor: "rgba(8, 12, 16, 0.92)" }
+            : !isDark
+              ? { backgroundColor: "rgba(255,255,255,0.5)" }
+              : { backgroundColor: "rgba(12, 16, 22, 0.55)" },
+        ]}
+      >
+        <View
+          style={[
+            styles.border,
+            { borderColor: isDark ? "rgba(255,255,255,0.12)" : colors.border, borderRadius: TAB_BAR_RADIUS },
+          ]}
+        />
         <View style={styles.row}>
           {state.routes.map((route, index) => {
             const { options } = descriptors[route.key];
@@ -45,7 +66,13 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
                   }
                   color={iconColor}
                 />
-                <Text style={[styles.label, { color: iconColor }]} numberOfLines={1}>
+                <Text
+                  style={[
+                    styles.label,
+                    { color: iconColor, fontWeight: focused ? "700" : "500" },
+                  ]}
+                  numberOfLines={1}
+                >
                   {label}
                 </Text>
               </Pressable>
@@ -60,11 +87,11 @@ function GlassTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 export default function TabLayout() {
   return (
     <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <GlassTabBar {...props} />}>
-      <Tabs.Screen name="index" options={{ title: "Home" }} />
-      <Tabs.Screen name="direct" options={{ title: "Direct" }} />
-      <Tabs.Screen name="encontinu" options={{ title: "En continu" }} />
-      <Tabs.Screen name="section" options={{ title: "Section" }} />
-      <Tabs.Screen name="menu" options={{ title: "Menu" }} />
+      <Tabs.Screen name="index" options={{ title: "À la une", tabBarLabel: "À la une" }} />
+      <Tabs.Screen name="direct" options={{ title: "Direct TV", tabBarLabel: "Direct TV" }} />
+      <Tabs.Screen name="encontinu" options={{ title: "En continu", tabBarLabel: "En continu" }} />
+      <Tabs.Screen name="section" options={{ title: "Favoris", tabBarLabel: "Favoris" }} />
+      <Tabs.Screen name="menu" options={{ title: "Menu", tabBarLabel: "Menu" }} />
     </Tabs>
   );
 }
@@ -72,36 +99,34 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   host: {
     position: "absolute",
-    left: 12,
-    right: 12,
+    left: 10,
+    right: 10,
   },
   shell: {
     overflow: "hidden",
-    borderRadius: 18,
-    height: 62,
+    minHeight: 64,
     justifyContent: "center",
-    backgroundColor: Platform.OS === "ios" ? "rgba(255,255,255,0.46)" : Colors.light.card,
   },
   border: {
     ...StyleSheet.absoluteFillObject,
-    borderWidth: 1,
-    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth * 2,
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 4,
+    paddingHorizontal: 2,
   },
   item: {
     flex: 1,
-    height: 54,
+    minHeight: 58,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
+    paddingVertical: 4,
   },
   label: {
-    fontFamily: Typography.accent,
-    fontSize: 11,
+    fontFamily: FF_TAB_LABEL,
+    fontSize: 10,
+    marginTop: 1,
   },
 });

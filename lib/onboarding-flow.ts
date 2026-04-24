@@ -1,4 +1,4 @@
-import { safeGetItem, safeSetItem } from "./safe-async-storage";
+import { safeGetItem, safeRemoveItem, safeSetItem } from "./safe-async-storage";
 
 const ONBOARDING_DONE_KEY = "@affairage/onboarding_done_v1";
 const COOKIE_PREFS_KEY = "@affairage/cookie_prefs_v1";
@@ -28,6 +28,11 @@ export async function hasCompletedOnboarding(): Promise<boolean> {
 
 export async function markOnboardingCompleted(): Promise<void> {
   await safeSetItem(ONBOARDING_DONE_KEY, "1");
+}
+
+/** Efface l’indicateur « parcours complété » : prochaine ouverture = écran bienvenue (cookies, slides). */
+export async function clearOnboardingForWelcomeReplay(): Promise<void> {
+  await safeRemoveItem(ONBOARDING_DONE_KEY);
 }
 
 export async function getCookiePrefs(): Promise<CookiePrefs> {
