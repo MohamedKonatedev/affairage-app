@@ -8,11 +8,21 @@ if (!defined('ABSPATH')) {
 
 /**
  * Polls remote WordPress REST feeds (Europe Actu, Sport +) and sends breaking pushes
- * when a newer post ID is detected. First successful poll seeds the last-seen ID without notifying.
+ * when a newer post ID is detected, or when the latest post’s title changes to include « urgent »
+ * (même ID : édition du titre sur le dernier article, sans nouveau numéro de post).
+ * First successful poll seeds the last-seen ID without notifying.
  */
 final class Remote_Feed_Poll_Service
 {
     private const OPTION_PREFIX = 'affairage_remote_last_post_';
+
+    private const OPTION_TITLE_PREFIX = 'affairage_remote_last_title_';
+
+    /** Aligné sur l’app : `/\burgent\b/i`. */
+    private static function title_has_urgent_word(string $title): bool
+    {
+        return (bool) preg_match('/\burgent\b/ui', $title);
+    }
 
     public function poll(): void
     {
@@ -72,18 +82,39 @@ final class Remote_Feed_Poll_Service
         }
 
         $optKey = self::OPTION_PREFIX . sanitize_key($cfg['sourceId']);
+        $titleOptKey = self::OPTION_TITLE_PREFIX . sanitize_key($cfg['sourceId']);
         $last = (int) get_option($optKey, 0);
+        $lastTitle = (string) get_option($titleOptKey, '');
+
+        $title = wp_strip_all_tags((string) ($post['title']['rendered'] ?? 'Nouvel article'));
 
         if ($last === 0) {
             update_option($optKey, $id, false);
+            update_option($titleOptKey, $title, false);
             return;
         }
 
-        if ($id <= $last) {
+        // Rattrapage : anciennes installs sans option titre (évite une fausse « retouche titre »).
+        if ($lastTitle === '' && $id === $last) {
+            update_option($titleOptKey, $title, false);
             return;
         }
 
-        $title = wp_strip_all_tags((string) ($post['title']['rendered'] ?? 'Nouvel article'));
+        if ($id < $last) {
+            return;
+        }
+
+        $titleChanged = ($title !== $lastTitle);
+        $newerPost = ($id > $last);
+        $sameLatestPost = ($id === $last);
+
+        if (!$newerPost && !($sameLatestPost && $titleChanged && self::title_has_urgent_word($title))) {
+            if ($sameLatestPost && $titleChanged) {
+                update_option($titleOptKey, $title, false);
+            }
+            return;
+        }
+
         $excerpt = wp_strip_all_tags((string) ($post['excerpt']['rendered'] ?? ''));
         $content = wp_strip_all_tags((string) ($post['content']['rendered'] ?? ''));
         $bodySource = $excerpt !== '' ? $excerpt : $content;
@@ -94,15 +125,24 @@ final class Remote_Feed_Poll_Service
 
         if ($link === '') {
             update_option($optKey, $id, false);
+            update_option($titleOptKey, $title, false);
             return;
         }
 
-        $imageUrl = '';
-        if (isset($post['_embedded']['wp:featuredmedia'][0]['source_url'])) {
-            $imageUrl = esc_url_raw((string) $post['_embedded']['wp:featuredmedia'][0]['source_url']);
-        }
-        if ($imageUrl !== '' && stripos($imageUrl, 'https://') !== 0) {
-            $imageUrl = '';
+        $imageUrl = Push_Service::featured_image_url_from_rest_embed($post);
+
+        if (defined('AFFAIRAGE_LOG_PUSH_IMAGE_DIAG') && AFFAIRAGE_LOG_PUSH_IMAGE_DIAG) {
+            $rawFeatured = '';
+            if (isset($post['_embedded']['wp:featuredmedia'][0]['source_url'])) {
+                $rawFeatured = (string) $post['_embedded']['wp:featuredmedia'][0]['source_url'];
+            }
+            error_log('[affairage_push_image_diag_remote_feed] ' . wp_json_encode([
+                'sourceId' => (string) $cfg['sourceId'],
+                'postId' => $id,
+                'title' => wp_strip_all_tags((string) ($post['title']['rendered'] ?? '')),
+                'featured_source_url_raw' => mb_substr($rawFeatured, 0, 300),
+                'imageUrl_after_embed_resolve' => mb_substr($imageUrl, 0, 300),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         }
 
         $pushService->send_broadcast([
@@ -118,5 +158,6 @@ final class Remote_Feed_Poll_Service
         ]);
 
         update_option($optKey, $id, false);
+        update_option($titleOptKey, $title, false);
     }
 }

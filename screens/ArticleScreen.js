@@ -40,6 +40,7 @@ import {
   cleanText,
   getImage,
   getPlainTitle,
+  mergeFetchedPostWithPreviewImage,
   resolveWpImageSrc,
 } from "../lib/wp-format";
 import {
@@ -195,7 +196,8 @@ export default function ArticleScreen() {
         if (cancelled) return;
         await ensureCategoryLabelCacheForPosts([data], locale);
         if (cancelled) return;
-        setPost(data);
+        const merged = mergeFetchedPostWithPreviewImage(data, preview);
+        setPost(merged);
         setLoadError("");
         clearArticlePreviewForNavigation(site.id, String(postId), locale);
       } catch (e) {
@@ -319,7 +321,19 @@ export default function ArticleScreen() {
         marginTop: 2,
       },
     }),
-    [colors.primary, colors.secondary, locale, s]
+    [colors.primary, colors.secondary, s]
+  );
+
+  const onHtmlLinkPress = useCallback((_event, href) => {
+    if (!href) return;
+    void WebBrowser.openBrowserAsync(href);
+  }, []);
+
+  const linkRenderersProps = useMemo(
+    () => ({
+      a: { onPress: onHtmlLinkPress },
+    }),
+    [onHtmlLinkPress]
   );
 
   const articleBodyHtml = useMemo(() => {
@@ -475,7 +489,8 @@ export default function ArticleScreen() {
   }
 
   // --------- Données préparées ---------
-  const imageUrl = getImage(post) || null;
+  const imageUrlRaw = getImage(post);
+  const imageUrl = imageUrlRaw ? String(imageUrlRaw).trim() || null : null;
   const imageCaption = cleanText(
     post?._embedded?.["wp:featuredmedia"]?.[0]?.caption?.rendered
   );
@@ -723,14 +738,7 @@ export default function ArticleScreen() {
             contentWidth={width - 40}
             source={{ html: articleBodyHtml }}
             renderers={renderers}
-            renderersProps={{
-              a: {
-                onPress: (_event, href) => {
-                  if (!href) return;
-                  void WebBrowser.openBrowserAsync(href);
-                },
-              },
-            }}
+            renderersProps={linkRenderersProps}
             tagsStyles={tagsStyles}
           />
         </View>

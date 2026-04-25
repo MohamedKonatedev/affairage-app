@@ -32,6 +32,16 @@ Future-ready route groups:
 4. Set Brevo API key in `wp-config.php`:
    - `define('AFFAIRAGE_BREVO_API_KEY', 'xkeysib-...');`
 
+## Push — diagnostic image multi-sources
+
+Pour logger chaque envoi Expo (sourceId, postId, titre, URL brute vs normalisée, payload `data` / `richContent`) dans `debug.log` :
+
+```php
+define('AFFAIRAGE_LOG_PUSH_IMAGE_DIAG', true);
+```
+
+À désactiver après diagnostic (`false` ou supprimer la ligne).
+
 ## Notes
 - Short-lived access JWT (15min, HMAC SHA-256).
 - Refresh token is opaque and stored hashed in DB session table.

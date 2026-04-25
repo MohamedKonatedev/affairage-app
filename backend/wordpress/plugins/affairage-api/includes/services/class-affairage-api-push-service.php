@@ -64,6 +64,16 @@ final class Push_Service
             $imageUrl = self::extract_first_upload_image_from_post_content($post);
         }
 
+        if (defined('AFFAIRAGE_LOG_PUSH_IMAGE_DIAG') && AFFAIRAGE_LOG_PUSH_IMAGE_DIAG) {
+            error_log('[affairage_push_image_diag_breaking_local] ' . wp_json_encode([
+                'sourceId' => 'affairage',
+                'postId' => (int) $post->ID,
+                'title' => mb_substr($title, 0, 160),
+                'thumb_id' => $thumbId,
+                'imageUrl_final' => mb_substr($imageUrl, 0, 300),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
+
         return $this->send_broadcast([
             'title' => $title,
             'body' => $body,
@@ -93,7 +103,19 @@ final class Push_Service
         $url = esc_url_raw((string) ($payload['url'] ?? ''));
         $sourceId = sanitize_text_field((string) ($payload['sourceId'] ?? ''));
         $sourceName = sanitize_text_field((string) ($payload['sourceName'] ?? ''));
-        $imageUrl = self::normalize_push_image_url((string) ($payload['imageUrl'] ?? ''));
+        $rawImageUrl = (string) ($payload['imageUrl'] ?? '');
+        $imageUrl = self::normalize_push_image_url($rawImageUrl);
+
+        if (defined('AFFAIRAGE_LOG_PUSH_IMAGE_DIAG') && AFFAIRAGE_LOG_PUSH_IMAGE_DIAG) {
+            error_log('[affairage_push_image_diag] ' . wp_json_encode([
+                'sourceId' => $sourceId,
+                'postId' => $postId,
+                'title' => mb_substr($title, 0, 160),
+                'imageUrl_raw' => mb_substr($rawImageUrl, 0, 300),
+                'imageUrl_normalized' => mb_substr($imageUrl, 0, 300),
+                'richContent_will_set' => $imageUrl !== '',
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        }
 
         $chunks = array_chunk($tokens, 100);
         foreach ($chunks as $chunk) {
@@ -127,6 +149,14 @@ final class Push_Service
 
                 return $msg;
             }, $chunk);
+
+            if (defined('AFFAIRAGE_LOG_PUSH_IMAGE_DIAG') && AFFAIRAGE_LOG_PUSH_IMAGE_DIAG && !empty($messages) && is_array($messages[0])) {
+                $sample = $messages[0];
+                if (isset($sample['to'])) {
+                    $sample['to'] = '[redacted]';
+                }
+                error_log('[affairage_push_image_diag_expo_payload] ' . wp_json_encode($sample, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+            }
 
             if (defined('AFFAIRAGE_LOG_PUSH_PAYLOAD') && AFFAIRAGE_LOG_PUSH_PAYLOAD && !empty($messages) && is_array($messages[0])) {
                 $redacted = $messages[0];
@@ -251,19 +281,63 @@ final class Push_Service
             return '';
         }
         $out = self::normalize_push_image_url($u);
-        if ($out === '') {
-            return '';
-        }
-        if (stripos($out, '/wp-content/') === false && stripos($out, '/uploads/') === false) {
-            return '';
-        }
         return $out;
+    }
+
+    /**
+     * Image à la une depuis un post REST WordPress (_embed=1), toutes origines (Europe Actu, Sport+, etc.).
+     *
+     * @param array<string, mixed> $post
+     */
+    public static function featured_image_url_from_rest_embed(array $post): string
+    {
+        $embedded = $post['_embedded'] ?? null;
+        if (!is_array($embedded)) {
+            return '';
+        }
+        $fm = $embedded['wp:featuredmedia'][0] ?? null;
+        if (!is_array($fm)) {
+            return '';
+        }
+        $candidates = [];
+        $sizes = $fm['media_details']['sizes'] ?? null;
+        if (is_array($sizes)) {
+            foreach (['medium_large', 'large', 'full', 'medium', 'thumbnail'] as $key) {
+                if (!empty($sizes[$key]['source_url']) && is_string($sizes[$key]['source_url'])) {
+                    $candidates[] = $sizes[$key]['source_url'];
+                }
+            }
+        }
+        if (!empty($fm['source_url']) && is_string($fm['source_url'])) {
+            $candidates[] = $fm['source_url'];
+        }
+        $baseLink = isset($post['link']) ? (string) $post['link'] : '';
+        $baseParts = $baseLink !== '' ? wp_parse_url($baseLink) : null;
+        $origin = '';
+        if (is_array($baseParts) && !empty($baseParts['scheme']) && !empty($baseParts['host'])) {
+            $origin = $baseParts['scheme'] . '://' . $baseParts['host'];
+        }
+        foreach ($candidates as $cand) {
+            $cand = trim((string) $cand);
+            if ($cand === '') {
+                continue;
+            }
+            if ($cand[0] === '/' && $origin !== '') {
+                $cand = $origin . $cand;
+            }
+            $n = self::normalize_push_image_url($cand);
+            if ($n !== '') {
+                return $n;
+            }
+        }
+
+        return '';
     }
 
     /**
      * Push rich images require HTTPS. WordPress often stores media as http:// even on HTTPS sites.
      */
-    private static function normalize_push_image_url(string $url): string
+    public static function normalize_push_image_url(string $url): string
     {
         $u = esc_url_raw($url);
         if ($u === '') {

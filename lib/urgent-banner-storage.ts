@@ -3,8 +3,46 @@ import { safeGetItem, safeRemoveItem, safeSetItem } from "./safe-async-storage";
 const KEY = "@affairage/last_urgent_banner";
 const DISMISSED_KEY = "@affairage/urgent_banner_dismissed_sig";
 
-/** Durée d’affichage du bandeau (même app fermée / arrière-plan : reprise possible tant que frais). */
-export const BANNER_TTL_MS = 15 * 60 * 1000;
+/** Durée max d’affichage du bandeau (fermeture manuelle possible avant). */
+export const BANNER_TTL_MS = 10 * 60 * 1000;
+
+/** Médias pour lesquels le bandeau « URGENT » s’applique (titre avec « urgent » + push avec `sourceId`). */
+export const URGENT_BANNER_MEDIA_SOURCE_IDS = ["affairage", "europeactu", "sportplus"] as const;
+
+export function isUrgentBannerMediaSource(sourceId: string): boolean {
+  const s = String(sourceId).trim().toLowerCase();
+  return (URGENT_BANNER_MEDIA_SOURCE_IDS as readonly string[]).includes(s);
+}
+
+/** Mot « urgent » seul (ex. « URGENT », « Urgent : ») — pas « urgente » / « urgences ». */
+export function urgentBannerTextHasUrgentWord(text: string): boolean {
+  const s = String(text).normalize("NFC");
+  return /\S/.test(s) && /\burgent\b/i.test(s);
+}
+
+/** Données Expo / APNs : parfois `data` est une string JSON, ou des champs sont sous `body`. */
+export function coerceExpoNotificationData(raw: unknown): Record<string, unknown> | undefined {
+  let obj: Record<string, unknown> | undefined;
+  if (raw == null) return undefined;
+  if (typeof raw === "string") {
+    const t = raw.trim();
+    if (!t) return undefined;
+    try {
+      const p = JSON.parse(t) as unknown;
+      if (p && typeof p === "object" && !Array.isArray(p)) obj = p as Record<string, unknown>;
+    } catch {
+      return undefined;
+    }
+  } else if (typeof raw === "object" && !Array.isArray(raw)) {
+    obj = raw as Record<string, unknown>;
+  }
+  if (!obj) return undefined;
+  const inner = obj.body;
+  if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+    return { ...obj, ...(inner as Record<string, unknown>) };
+  }
+  return obj;
+}
 
 export type UrgentBannerPayload = {
   /** Titre d’article (décodé), sert à la détection / signature. */
@@ -98,16 +136,13 @@ export async function clearUrgentBannerDismissedSignature(): Promise<void> {
 }
 
 export function isUrgentTitle(title: string, body: string): boolean {
-  const t = `${title}\n${body}`;
-  if (/urgent/i.test(t)) return true;
-  if (/urgence/i.test(t)) return true;
-  return false;
+  return urgentBannerTextHasUrgentWord(`${title}\n${body}`);
 }
 
 /** Payload WP/Expo : brèves = `data.type: "breaking"`, le titre d’article ne contient pas "URGENT". */
 export function isUrgentFromPushData(data: unknown): boolean {
-  if (data == null || typeof data !== "object") return false;
-  const o = data as Record<string, unknown>;
+  const o = coerceExpoNotificationData(data);
+  if (!o) return false;
   const type = o.type;
   if (typeof type === "string" && type.toLowerCase() === "breaking") return true;
   if (type === "urgent" || o.urgent === true || o.isUrgent === true) return true;

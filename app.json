@@ -4,7 +4,7 @@
     "slug": "affairage-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/logo-affairage2.png",
+    "icon": "./assets/images/logo-affairage3.png",
     "scheme": "affairageapp",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -24,7 +24,14 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ],
+      "package": "com.mohamedkonate1.affairageapp"
     },
     "web": {
       "output": "static",
@@ -76,7 +83,19 @@
       "router": {},
       "appStoreId": "",
       "eas": {
-        "projectId": "b4769179-7586-4ee1-b4d4-216ae08417ee"
+        "projectId": "b4769179-7586-4ee1-b4d4-216ae08417ee",
+        "build": {
+          "experimental": {
+            "ios": {
+              "appExtensions": [
+                {
+                  "bundleIdentifier": "com.mohamedkonate1.affairageapp.notification-service",
+                  "targetName": "AffairageNotificationService"
+                }
+              ]
+            }
+          }
+        }
       }
     }
   }

@@ -88,6 +88,23 @@ export function getImage(post: {
   );
 }
 
+/**
+ * Après fetch REST : conserve tout le contenu `data`, mais si `getImage(data)` est vide
+ * alors que l’aperçu (liste / notif) avait une URL, on la recopie sur `featured_image_src`
+ * pour que `getImage` reste aligné (évite une image perdue uniquement côté WP).
+ */
+export function mergeFetchedPostWithPreviewImage<T extends Record<string, unknown>>(
+  data: T,
+  preview: unknown
+): T {
+  const fromFetch = String(getImage(data as never) ?? "").trim();
+  if (fromFetch) return data;
+  if (!preview || typeof preview !== "object") return data;
+  const fromPreview = String(getImage(preview as never) ?? "").trim();
+  if (!fromPreview) return data;
+  return { ...data, featured_image_src: fromPreview } as T;
+}
+
 export function getCategoryName(post: {
   _embedded?: { "wp:term"?: { name?: string }[][] };
 }): string {

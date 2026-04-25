@@ -27,6 +27,8 @@ type NotificationPayload = {
   categoryId?: string | number;
   categoryKey?: string;
   title?: string;
+  /** Même champs que le push Expo / `class-affairage-api-push-service` (aperçu article au tap). */
+  imageUrl?: string;
 };
 
 let responseSub: Notifications.EventSubscription | null = null;
@@ -38,6 +40,14 @@ let lastHandledAt = 0;
 function normalizePayload(data: unknown): NotificationPayload {
   if (!data || typeof data !== "object") return {};
   const raw = data as Record<string, unknown>;
+  const imageUrl =
+    (typeof raw.imageUrl === "string" && raw.imageUrl) ||
+    (typeof raw.image === "string" && raw.image) ||
+    (typeof raw.image_url === "string" && raw.image_url) ||
+    (typeof raw.mediaUrl === "string" && raw.mediaUrl) ||
+    (typeof raw.media_url === "string" && raw.media_url) ||
+    undefined;
+
   return {
     postId: (raw.postId as string | number | undefined) ?? (raw.post_id as string | number | undefined),
     sourceId: (raw.sourceId as string | undefined) ?? (raw.source_id as string | undefined),
@@ -49,6 +59,7 @@ function normalizePayload(data: unknown): NotificationPayload {
     categoryKey:
       (raw.categoryKey as string | undefined) ?? (raw.category_key as string | undefined),
     title: raw.title as string | undefined,
+    imageUrl,
   };
 }
 
@@ -79,6 +90,7 @@ async function routeFromPayload(router: RouterLike, payload: NotificationPayload
     const sourceId = payload.sourceId ? String(payload.sourceId) : "affairage";
     pushArticleById(router as Router, locale, postId, sourceId, {
       title: payload.title,
+      imageUri: payload.imageUrl,
     });
     return;
   }

@@ -11,7 +11,9 @@ import { pushArticleById } from "../lib/open-article-from-post";
 import {
   BANNER_TTL_MS,
   clearUrgentBanner,
+  coerceExpoNotificationData,
   formatUrgentBannerHeadline,
+  isUrgentBannerMediaSource,
   isUrgentPayloadFresh,
   loadUrgentBanner,
   loadUrgentBannerDismissedSignature,
@@ -19,6 +21,7 @@ import {
   saveUrgentBanner,
   saveUrgentBannerDismissedSignature,
   urgentBannerSignature,
+  urgentBannerTextHasUrgentWord,
 } from "../lib/urgent-banner-storage";
 import { cleanText } from "../lib/wp-format";
 
@@ -41,19 +44,21 @@ function requestToUrgentPayload(
   if (!content) return null;
   const titleRaw = String(content.title ?? "");
   const bodyRaw = String(content.body ?? "");
-  const data = content.data as Record<string, unknown> | undefined;
+  const subtitleRaw = String((content as { subtitle?: string | null }).subtitle ?? "");
+  const data = coerceExpoNotificationData(content.data);
   const fullTitle = cleanText(titleRaw) || titleRaw;
+  const fullSubtitle = cleanText(subtitleRaw) || subtitleRaw;
   const excerpt = cleanText(bodyRaw) || bodyRaw;
-  // Afficher seulement si la mention URGENT est dans le titre.
-  if (!/\burgent\b/i.test(fullTitle)) {
-    return null;
-  }
-  const rawId = data?.postId ?? data?.post_id;
-  const postId = rawId != null && String(rawId).trim() !== "" ? String(rawId).trim() : undefined;
   const sourceId =
     data?.sourceId != null && String(data.sourceId).trim() !== ""
       ? String(data.sourceId).trim()
       : "affairage";
+  const textForUrgentCheck = [fullTitle, fullSubtitle].filter((x) => x.trim()).join(" ");
+  if (!urgentBannerTextHasUrgentWord(textForUrgentCheck) || !isUrgentBannerMediaSource(sourceId)) {
+    return null;
+  }
+  const rawId = data?.postId ?? data?.post_id;
+  const postId = rawId != null && String(rawId).trim() !== "" ? String(rawId).trim() : undefined;
   const t = getExpoNotifTimeMs(notif);
   const receivedAt = t > 0 ? t : Date.now();
   const typeStr =
@@ -89,8 +94,9 @@ function pickLatestUrgent(list: (UrgentBannerPayload | null | undefined)[]): Urg
 function diskPayloadIsUrgent(p: UrgentBannerPayload | null | undefined): boolean {
   if (!p) return false;
   if (!isUrgentPayloadFresh(p)) return false;
-  if (/\burgent\b/i.test(String(p.title))) return true;
-  return false;
+  if (!urgentBannerTextHasUrgentWord(String(p.title))) return false;
+  if (!isUrgentBannerMediaSource(p.sourceId)) return false;
+  return true;
 }
 
 export function UrgentOverlay() {
@@ -109,9 +115,15 @@ export function UrgentOverlay() {
   } | null>(null);
   const bannerRef = useRef(banner);
   bannerRef.current = banner;
+  /** `receivedAt` du bandeau affiché : n’affiche pas un urgent plus ancien par-dessus un plus récent (un seul bandeau). */
+  const shownReceivedAtRef = useRef<number | null>(null);
 
   const showPayload = useCallback((p: UrgentBannerPayload) => {
     if (!isUrgentPayloadFresh(p)) return;
+    if (shownReceivedAtRef.current != null && p.receivedAt < shownReceivedAtRef.current) {
+      return;
+    }
+    shownReceivedAtRef.current = p.receivedAt;
     setBanner({
       title: p.title,
       headline: p.headline,
@@ -135,6 +147,7 @@ export function UrgentOverlay() {
       receivedAt: b.receivedAt,
     };
     void saveUrgentBannerDismissedSignature(urgentBannerSignature(p));
+    shownReceivedAtRef.current = null;
     setBanner(null);
     void clearUrgentBanner();
   }, []);
@@ -300,6 +313,7 @@ export function UrgentOverlay() {
       receivedAt: banner.receivedAt,
     };
     void saveUrgentBannerDismissedSignature(urgentBannerSignature(p));
+    shownReceivedAtRef.current = null;
     setBanner(null);
     void clearUrgentBanner();
   };

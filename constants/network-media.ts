@@ -25,7 +25,7 @@ export const NETWORK_MEDIA_ROWS: NetworkMediaRow[] = [
   },
   {
     key: "affairage",
-    logo: require("../assets/images/logo-affairage2.png"),
+    logo: require("../assets/images/logo-affairage3.png"),
     url: "https://www.affairage.ci/",
   },
 ];
